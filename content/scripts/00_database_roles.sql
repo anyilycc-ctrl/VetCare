@@ -30,8 +30,8 @@ DROP ROLE IF EXISTS vetcare_admin;
 -- ---------------------------------------------------------------------
 --  1. Usuarios
 -- ---------------------------------------------------------------------
-CREATE ROLE vetcare_admin WITH LOGIN PASSWORD 'Trabajoadm2026';
-CREATE ROLE vetcare_app   WITH LOGIN PASSWORD 'Trabajousuario2026';
+CREATE ROLE vetcare_admin WITH LOGIN PASSWORD '*';
+CREATE ROLE vetcare_app   WITH LOGIN PASSWORD '*';
 
 COMMENT ON ROLE vetcare_admin IS 'Administrador de VetCare: dueño de la base y del esquema';
 COMMENT ON ROLE vetcare_app   IS 'Usuario de la aplicación: solo lectura y escritura de datos';
