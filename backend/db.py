@@ -1,16 +1,44 @@
+"""Conexión a PostgreSQL (Neon) para VetCare.
+
+El backend SIEMPRE se conecta con el usuario `vetcare_app` (permisos
+limitados: solo SELECT, INSERT, UPDATE y DELETE sobre las tablas).
+La cadena de conexión no se escribe en el código: se lee de la variable
+de entorno DATABASE_URL.
+
+- En el computador: se define en el archivo `.env` (que NO se sube a GitHub).
+- En Render: se define en Environment > Environment Variables.
+"""
+
 import os
 from pathlib import Path
-from dotenv import load_dotenv
+
 import psycopg
+from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
+# Busca el archivo .env en la raíz del proyecto (una carpeta arriba de /backend).
+# Si el archivo no existe (como en Render), no pasa nada: se usan las
+# variables de entorno que ya tenga el sistema.
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(env_path)
 
 DATABASE_URL = os.getenv("DATABASE_URL")
 if not DATABASE_URL:
-    raise RuntimeError("No se encontró DATABASE_URL en el archivo .env")
+    raise RuntimeError(
+        "No se encontró la variable DATABASE_URL. "
+        "Créala en el archivo .env (local) o en Environment (Render)."
+    )
 
 
 def get_connection():
+    """Abre una conexión nueva a la base de datos.
+
+    Se usa con `with get_connection() as conn:`. Al salir del bloque,
+    psycopg confirma (commit) los cambios si todo salió bien, hace
+    rollback si hubo un error y cierra la conexión.
+
+    row_factory=dict_row hace que cada fila llegue como diccionario
+    ({"id": 1, "status": "Programada", ...}), que FastAPI convierte
+    directamente a JSON.
+    """
     return psycopg.connect(DATABASE_URL, row_factory=dict_row)
