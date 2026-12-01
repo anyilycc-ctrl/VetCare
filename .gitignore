@@ -1,1 +1,11 @@
+# Credenciales: nunca se suben
 .env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Sistema
+.DS_Store
