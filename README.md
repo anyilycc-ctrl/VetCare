@@ -21,7 +21,7 @@ Aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el C
 
 - Base de datos: PostgreSQL 16 en [Neon](https://neon.tech)
 - Backend: Python + FastAPI + psycopg 3 (con autorización del docente en lugar de Node.js + Express)
-- Frontend: HTML, CSS y JavaScript _(pendiente)_
+- Frontend: HTML, CSS y JavaScript (lo sirve el mismo backend en `/`)
 - Despliegue del backend: Render
 
 ## Estructura del repositorio
@@ -30,6 +30,7 @@ Aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el C
 backend/
   main.py        Rutas de la API y su SQL
   db.py          Conexión a la base de datos
+frontend/        Página web (index.html, app.js, styles.css)
 content/scripts/ Scripts SQL del docente (roles, esquema, datos, permisos)
 diagramas/       Modelo ER, arquitectura y flujo de usuario
 sql/             crud.sql y reportes.sql _(pendiente)_
@@ -59,7 +60,7 @@ cp .env.example .env        # Windows: copy .env.example .env
 uvicorn backend.main:app --reload
 ```
 
-Se ejecuta desde la **raíz** del proyecto (no desde `backend/`). La documentación interactiva queda en <http://127.0.0.1:8000/docs>.
+Se ejecuta desde la **raíz** del proyecto (no desde `backend/`). La página queda en <http://127.0.0.1:8000/> y la documentación interactiva en <http://127.0.0.1:8000/docs>.
 
 ### 3. Despliegue en Render
 
@@ -68,7 +69,7 @@ Se ejecuta desde la **raíz** del proyecto (no desde `backend/`). La documentaci
 3. Build Command: `pip install -r requirements.txt`
 4. Start Command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
 5. En Environment agrega `DATABASE_URL` con la cadena de `vetcare_app`.
-6. Prueba `https://<tu-servicio>.onrender.com/docs`.
+6. Prueba `https://<tu-servicio>.onrender.com/` (la página), `/api/appointments` (los datos) y `/docs`.
 
 En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
 
@@ -76,6 +77,7 @@ En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de
 
 | Método | Ruta | SQL que ejecuta | Estado |
 |--------|------|-----------------|--------|
+| GET | `/api` | (ninguno: confirma que la API está encendida) | Listo |
 | GET | `/api/appointments` | `SELECT ... JOIN` (filtro opcional `?status=`) | Listo |
 | GET | `/api/appointments/{id}` | `SELECT ... WHERE id = %s` | Pendiente |
 | POST | `/api/appointments` | `INSERT ... VALUES (%s, ...)` | Pendiente |

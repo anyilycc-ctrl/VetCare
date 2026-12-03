@@ -1,4 +1,10 @@
-﻿const API_BASE = "http://localhost:8000/api";
+// En Render (o con uvicorn en el puerto 8000) el frontend lo sirve el mismo
+// backend, así que basta la ruta relativa "/api". Si se abre el HTML como
+// archivo o con Live Server, se apunta al backend local en el puerto 8000.
+const IS_SEPARATE_LOCAL =
+  location.protocol === "file:" ||
+  ((location.hostname === "localhost" || location.hostname === "127.0.0.1") && location.port !== "8000");
+const API_BASE = IS_SEPARATE_LOCAL ? "http://localhost:8000/api" : "/api";
 
 let allAppointments = [];
 let currentStatusFilter = "";
@@ -50,7 +56,7 @@ async function loadAppointments() {
     renderTable();
   } catch (err) {
     tbody.innerHTML = '<tr><td colspan="6" class="empty-state">⚠️ ' + err.message + '</td></tr>';
-    showAlert("No se pudo conectar con la API en http://localhost:8000. Verifica que uvicorn esté encendido.", "error");
+    showAlert("No se pudo conectar con la API en " + API_BASE + ". Verifica que el backend esté encendido (en Render puede tardar ~1 minuto en despertar).", "error");
   }
 }
 

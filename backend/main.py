@@ -5,10 +5,12 @@ Los valores que llegan del usuario NUNCA se concatenan al texto del SQL:
 viajan aparte y la base de datos no los ejecuta como código.
 """
 
+from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from backend.db import get_connection
 
@@ -29,7 +31,7 @@ app.add_middleware(
 AppointmentStatus = Literal["Programada", "Completada", "Cancelada"]
 
 
-@app.get("/")
+@app.get("/api")
 def root():
     """Ruta de prueba: confirma que la API está encendida."""
     return {"message": "API de VetCare funcionando"}
@@ -81,3 +83,10 @@ def list_appointments(status: AppointmentStatus | None = Query(default=None)):
         with conn.cursor() as cur:
             cur.execute(sql, params)
             return cur.fetchall()
+
+
+# El frontend (frontend/index.html, app.js, styles.css) se sirve desde la raíz "/".
+# Así en Render hay un solo servicio y una sola URL para la página y la API.
+# Va al final para que las rutas /api/... de arriba tengan prioridad.
+FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
