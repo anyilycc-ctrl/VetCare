@@ -43,3 +43,21 @@ class HealthResponse(BaseModel):
 
     status: str
     database: str
+
+
+class AppointmentCreate(BaseModel):
+    pet_id: int
+    veterinarian_id: int
+    scheduled_at: datetime
+    reason: str
+    status: AppointmentStatus = "Programada"
+    notes: Optional[str] = None
+
+
+class AppointmentUpdate(BaseModel):
+    pet_id: Optional[int] = None
+    veterinarian_id: Optional[int] = None
+    scheduled_at: Optional[datetime] = None
+    reason: Optional[str] = None
+    status: Optional[AppointmentStatus] = None
+    notes: Optional[str] = None
