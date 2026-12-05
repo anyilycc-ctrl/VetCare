@@ -166,7 +166,7 @@ La versión de Python la toma de `.python-version` (3.13).
 4. Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
 5. En **Environment > Environment Variables** agrega:
    - `DATABASE_URL` = cadena de conexión de `vetcare_app` (la misma del `.env`).
-   - `ALLOWED_ORIGINS` (opcional) = la URL del servicio, por ejemplo `https://tu-servicio.onrender.com`.
+   - `ALLOWED_ORIGINS` (opcional) = la URL del servicio. En nuestro despliegue: `https://vetcare-iio3.onrender.com`.
 6. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
 
 En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
@@ -333,7 +333,7 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 - **Credenciales fuera del código:** viven en `.env` (local) o en las variables de entorno de Render. `.env` está en `.gitignore` y `.env.example` solo tiene valores de ejemplo.
 - **Conexión cifrada:** `sslmode=require` en la cadena de Neon.
 - **Errores sin filtrar detalles:** si falla la conexión, el cliente recibe un mensaje genérico (503) y el detalle técnico queda solo en el log.
-- **CORS configurable:** `ALLOWED_ORIGINS` permite limitar qué dominios pueden llamar a la API.
+- **CORS restringido:** con `ALLOWED_ORIGINS`, en Render solo `https://vetcare-iio3.onrender.com` puede llamar a la API desde un navegador; otros sitios son bloqueados. En local, si no se define, se permite cualquier origen para facilitar el desarrollo.
 
 ## Solución de problemas
 

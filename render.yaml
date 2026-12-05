@@ -15,5 +15,6 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
+      # Solo el propio sitio puede llamar a la API desde el navegador.
       - key: ALLOWED_ORIGINS
-        value: "*"
+        value: https://vetcare-iio3.onrender.com
