@@ -1,0 +1,19 @@
+# Configuración de despliegue en Render (Blueprint).
+# Render > New > Blueprint > este repositorio: crea el servicio con estos valores.
+# DATABASE_URL tiene sync: false -> Render la pide al crear el servicio y NO se
+# guarda en el repositorio.
+services:
+  - type: web
+    name: vetcare
+    runtime: python
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: "*"

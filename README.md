@@ -62,6 +62,8 @@ VetCare/
 ├── diagramas/               # Modelo ER, arquitectura y flujo de usuario (.png y .svg)
 ├── docs/capturas/           # Capturas de pantalla usadas en este README
 ├── requirements.txt         # Dependencias de Python
+├── render.yaml              # Configuración de despliegue en Render (Blueprint)
+├── .python-version          # Versión de Python que usa Render
 ├── .env.example             # Plantilla de variables de entorno (sin claves reales)
 └── README.md
 ```
@@ -136,6 +138,19 @@ La aplicación queda disponible en:
 - Estado de la API: <http://127.0.0.1:8000/api/health>
 
 ## Despliegue en Render
+
+### Opción A: Blueprint (recomendada)
+
+El archivo [`render.yaml`](render.yaml) ya trae la configuración del servicio (Python, build, start, health check y variables).
+
+1. Render > **New > Blueprint** > conecta este repositorio, rama `main`.
+2. Render muestra el servicio `vetcare` y pide el valor de `DATABASE_URL`: pega la cadena de conexión de `vetcare_app` (la misma del `.env`).
+3. **Apply / Deploy Blueprint** y espera a que el estado diga **Live**.
+4. Prueba `https://<tu-servicio>.onrender.com/api/health`: debe responder `"database": "conectada"`. Luego `/`, `/api/appointments` y `/docs`.
+
+La versión de Python la toma de `.python-version` (3.13).
+
+### Opción B: Web Service manual
 
 1. Render > New > **Web Service** > conecta este repositorio, rama `main`.
 2. Language: `Python 3`.
