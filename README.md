@@ -14,9 +14,9 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 
 | Nombre | Rol / parte |
 |--------|-------------|
-| _(nombre 1)_ | _(por definir)_ |
-| _(nombre 2)_ | _(por definir)_ |
-| _(nombre 3)_ | _(por definir)_ |
+| Anyili Contreras | Bases de datos en neon, backend |
+| Angie Barroso | Frontend |
+| Alix Hernández | Backend y documentación|
 
 ## Tabla asignada y reto
 
