@@ -62,7 +62,7 @@
             <input
               type="text"
               id="search-input"
-              placeholder="🔍 Buscar mascota, dueño o motivo..."
+              placeholder="🔍 Buscar mascota, dueño, motivo o servicio..."
             />
           </div>
         </div>
@@ -126,6 +126,14 @@
               placeholder="Ej. Vacunación anual, control..."
               required
             />
+          </div>
+
+          <div class="form-group">
+            <label>Servicios (opcional)</label>
+            <div id="services-list" class="services-list" aria-label="Servicios disponibles">
+              <span class="field-hint">Cargando servicios...</span>
+            </div>
+            <div class="services-total">Total: <span id="services-total">$0</span></div>
           </div>
 
           <div class="form-group">

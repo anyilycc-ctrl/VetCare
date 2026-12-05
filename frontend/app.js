@@ -7,6 +7,7 @@ const IS_SEPARATE_LOCAL =
 const API_BASE = IS_SEPARATE_LOCAL ? "http://localhost:8000/api" : "/api";
 
 let allAppointments = [];
+let availableServices = [];
 let currentStatusFilter = "";
 let pendingDeleteId = null;
 
@@ -38,6 +39,14 @@ function formatDateTime(isoString) {
   });
 }
 
+function formatCurrency(amount) {
+  return Number(amount).toLocaleString("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 2
+  });
+}
+
 async function loadAppointments() {
   try {
     const url = currentStatusFilter
@@ -52,7 +61,7 @@ async function loadAppointments() {
     const data = await res.json();
     allAppointments = data;
     updateCounters(data);
-    populateDropdownsFromData(data);
+    await populateDropdownsFromData();
     renderTable();
   } catch (err) {
     tbody.innerHTML = '<tr><td colspan="6" class="empty-state">⚠️ ' + err.message + '</td></tr>';
@@ -70,52 +79,150 @@ function updateCounters(items) {
     items.filter(function (a) { return a.status === "Cancelada"; }).length;
 }
 
-async function populateDropdownsFromData(appointments) {
+async function populateDropdownsFromData() {
   const petSelect = document.getElementById("pet-select");
   const vetSelect = document.getElementById("vet-select");
 
   try {
     const results = await Promise.all([
       fetch(API_BASE + "/pets"),
-      fetch(API_BASE + "/veterinarians")
+      fetch(API_BASE + "/veterinarians"),
+      fetch(API_BASE + "/services")
     ]);
     const petsRes = results[0];
     const vetsRes = results[1];
+    const servicesRes = results[2];
 
-    if (petsRes.ok && vetsRes.ok) {
-      const pets = await petsRes.json();
-      const vets = await vetsRes.json();
-      petSelect.innerHTML = '<option value="">Selecciona una mascota...</option>' +
-        pets.map(function (p) {
-          return '<option value="' + p.id + '">' + p.name + ' (' + (p.owner_name || "") + ')</option>';
-        }).join("");
-      vetSelect.innerHTML = '<option value="">Selecciona un veterinario...</option>' +
-        vets.map(function (v) {
-          return '<option value="' + v.id + '">' + v.name + ' · ' + (v.specialty_name || "") + '</option>';
-        }).join("");
-      return;
+    if (!petsRes.ok || !vetsRes.ok || !servicesRes.ok) {
+      throw new Error("No se pudieron cargar las mascotas, los veterinarios y los servicios.");
     }
-  } catch (e) {}
 
-  if (petSelect.options.length <= 1) {
-    const uniquePets = Array.from(new Set(appointments.map(function (a) {
-      return a.pet_name + " (" + a.owner_name + ")";
-    })));
+    const pets = await petsRes.json();
+    const vets = await vetsRes.json();
+    availableServices = await servicesRes.json();
     petSelect.innerHTML = '<option value="">Selecciona una mascota...</option>' +
-      uniquePets.map(function (label, idx) {
-        return '<option value="' + (idx + 1) + '">' + label + '</option>';
+      pets.map(function (p) {
+        return '<option value="' + p.id + '">' + p.name + ' (' + p.owner_name + ')</option>';
       }).join("");
+    vetSelect.innerHTML = '<option value="">Selecciona un veterinario...</option>' +
+      vets.map(function (v) {
+        return '<option value="' + v.id + '">' + v.name + ' · ' + v.specialty_name + '</option>';
+      }).join("");
+    renderServiceOptions(availableServices);
+  } catch (error) {
+    showAlert(error.message, "error");
+  }
+}
+
+function appendServiceOption(service, existingOnly) {
+  const row = document.createElement("div");
+  row.className = "service-option";
+  row.dataset.currentAppointmentOnly = existingOnly ? "true" : "false";
+
+  const label = document.createElement("label");
+  label.className = "service-choice";
+
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "service-checkbox";
+  checkbox.value = service.id;
+  checkbox.dataset.unitPrice = service.price;
+  checkbox.addEventListener("change", function () {
+    quantity.disabled = !checkbox.checked;
+    updateServiceTotal();
+  });
+
+  const description = document.createElement("span");
+  const name = document.createElement("span");
+  name.textContent = service.name + (existingOnly ? " (asociado)" : "");
+  const price = document.createElement("span");
+  price.className = "service-price";
+  price.textContent = formatCurrency(service.price);
+  description.appendChild(name);
+  description.appendChild(price);
+  label.appendChild(checkbox);
+  label.appendChild(description);
+
+  const quantity = document.createElement("input");
+  quantity.type = "number";
+  quantity.className = "service-quantity";
+  quantity.min = "1";
+  quantity.step = "1";
+  quantity.value = "1";
+  quantity.disabled = true;
+  quantity.setAttribute("aria-label", "Cantidad de " + service.name);
+  quantity.addEventListener("input", updateServiceTotal);
+
+  row.appendChild(label);
+  row.appendChild(quantity);
+  document.getElementById("services-list").appendChild(row);
+}
+
+function renderServiceOptions(services) {
+  const servicesList = document.getElementById("services-list");
+  servicesList.innerHTML = "";
+  if (services.length === 0) {
+    servicesList.innerHTML = '<span class="field-hint">No hay servicios activos disponibles.</span>';
+    updateServiceTotal();
+    return;
   }
 
-  if (vetSelect.options.length <= 1) {
-    const uniqueVets = Array.from(new Set(appointments.map(function (a) {
-      return a.veterinarian_name + " · " + a.specialty_name;
-    })));
-    vetSelect.innerHTML = '<option value="">Selecciona un veterinario...</option>' +
-      uniqueVets.map(function (label, idx) {
-        return '<option value="' + (idx + 1) + '">' + label + '</option>';
-      }).join("");
-  }
+  services.forEach(function (service) {
+    appendServiceOption(service, false);
+  });
+  updateServiceTotal();
+}
+
+function selectAppointmentServices(services) {
+  const servicesList = document.getElementById("services-list");
+  services.forEach(function (service) {
+    let checkbox = Array.from(servicesList.querySelectorAll(".service-checkbox"))
+      .find(function (option) { return Number(option.value) === service.service_id; });
+
+    if (!checkbox) {
+      appendServiceOption({
+        id: service.service_id,
+        name: service.name,
+        price: service.unit_price
+      }, true);
+      checkbox = servicesList.querySelector(
+        '.service-checkbox[value="' + service.service_id + '"]'
+      );
+    }
+
+    checkbox.checked = true;
+    const quantity = checkbox.closest(".service-option").querySelector(".service-quantity");
+    quantity.disabled = false;
+    quantity.value = service.quantity;
+  });
+  updateServiceTotal();
+}
+
+function clearAppointmentServices() {
+  renderServiceOptions(availableServices);
+}
+
+function updateServiceTotal() {
+  const total = Array.from(document.querySelectorAll(".service-checkbox:checked"))
+    .reduce(function (sum, checkbox) {
+      const quantity = Number(
+        checkbox.closest(".service-option").querySelector(".service-quantity").value
+      );
+      return sum + Number(checkbox.dataset.unitPrice) * quantity;
+    }, 0);
+  document.getElementById("services-total").textContent = formatCurrency(total);
+}
+
+function getSelectedServices() {
+  return Array.from(document.querySelectorAll(".service-checkbox:checked"))
+    .map(function (checkbox) {
+      return {
+        service_id: Number(checkbox.value),
+        quantity: Number(
+          checkbox.closest(".service-option").querySelector(".service-quantity").value
+        )
+      };
+    });
 }
 
 function renderTable() {
@@ -125,7 +232,10 @@ function renderTable() {
       a.pet_name.toLowerCase().includes(query) ||
       a.owner_name.toLowerCase().includes(query) ||
       a.veterinarian_name.toLowerCase().includes(query) ||
-      a.reason.toLowerCase().includes(query)
+      a.reason.toLowerCase().includes(query) ||
+      (a.services || []).some(function (service) {
+        return service.name.toLowerCase().includes(query);
+      })
     );
   });
 
@@ -141,7 +251,7 @@ function renderTable() {
       '<td><strong>' + a.veterinarian_name + '</strong><span class="badge">' + a.specialty_name + '</span></td>' +
       '<td>' + a.reason + '</td>' +
       '<td>' +
-        '<select class="status-select status-' + a.status + '" onchange="handleStatusChange(' + a.id + ', this.value)">' +
+        '<select class="status-select status-' + a.status + '" onchange="handleStatusChange(' + a.id + ', this.value, this)">' +
           '<option value="Programada"' + (a.status === "Programada" ? " selected" : "") + '>Programada</option>' +
           '<option value="Completada"' + (a.status === "Completada" ? " selected" : "") + '>Completada</option>' +
           '<option value="Cancelada"' + (a.status === "Cancelada" ? " selected" : "") + '>Cancelada</option>' +
@@ -169,9 +279,11 @@ document.querySelectorAll(".pill").forEach(function (btn) {
 
 searchInput.addEventListener("input", renderTable);
 
-async function handleStatusChange(id, newStatus) {
+async function handleStatusChange(id, newStatus, statusSelect) {
+  const appointment = allAppointments.find(function (item) { return item.id === id; });
+
   try {
-    const res = await fetch(API_BASE + "/appointments/" + id + "/status", {
+    const res = await fetch(API_BASE + "/appointments/" + id, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: newStatus })
@@ -179,14 +291,16 @@ async function handleStatusChange(id, newStatus) {
 
     if (!res.ok) {
       const errData = await res.json().catch(function () { return {}; });
-      throw new Error(errData.detail || "Ruta PATCH /api/appointments/" + id + "/status aún no implementada en el backend (HTTP " + res.status + ").");
+      throw new Error(errData.detail || "No se pudo actualizar el estado (HTTP " + res.status + ").");
     }
 
     showAlert("Estado de la cita #" + id + " actualizado a " + newStatus + ".", "success");
-    loadAppointments();
+    await loadAppointments();
   } catch (err) {
+    if (appointment && statusSelect) {
+      statusSelect.value = appointment.status;
+    }
     showAlert(err.message, "error");
-    loadAppointments();
   }
 }
 
@@ -195,7 +309,8 @@ function openDetail(id) {
   if (!appt) return;
 
   document.getElementById("detail-id").textContent = "#" + appt.id;
-  document.getElementById("detail-body").innerHTML =
+  const detailBody = document.getElementById("detail-body");
+  detailBody.innerHTML =
     "<p><strong>Mascota:</strong> " + appt.pet_name + "</p>" +
     "<p><strong>Dueño:</strong> " + appt.owner_name + "</p>" +
     "<p><strong>Veterinario:</strong> " + appt.veterinarian_name + " (" + appt.specialty_name + ")</p>" +
@@ -203,6 +318,34 @@ function openDetail(id) {
     "<p><strong>Estado:</strong> " + appt.status + "</p>" +
     "<p><strong>Motivo:</strong> " + appt.reason + "</p>" +
     "<p><strong>Notas clínicas:</strong> " + (appt.notes || "Sin notas adicionales.") + "</p>";
+
+  const servicesHeading = document.createElement("p");
+  const servicesLabel = document.createElement("strong");
+  servicesLabel.textContent = "Servicios:";
+  servicesHeading.appendChild(servicesLabel);
+  detailBody.appendChild(servicesHeading);
+
+  const services = appt.services || [];
+  if (services.length === 0) {
+    const emptyServices = document.createElement("p");
+    emptyServices.textContent = "Sin servicios asociados.";
+    detailBody.appendChild(emptyServices);
+  } else {
+    const serviceList = document.createElement("ul");
+    const total = services.reduce(function (sum, service) {
+      const lineTotal = Number(service.unit_price) * service.quantity;
+      const item = document.createElement("li");
+      item.textContent = service.name + " × " + service.quantity + " — " + formatCurrency(lineTotal);
+      serviceList.appendChild(item);
+      return sum + lineTotal;
+    }, 0);
+    detailBody.appendChild(serviceList);
+
+    const totalLine = document.createElement("p");
+    totalLine.textContent = "Total de servicios: " + formatCurrency(total);
+    detailBody.appendChild(totalLine);
+  }
+
   document.getElementById("detail-modal").classList.remove("hidden");
 }
 
@@ -216,12 +359,16 @@ function startEdit(id) {
 
   document.getElementById("form-title").textContent = "Editar Cita #" + appt.id;
   document.getElementById("appointment-id").value = appt.id;
+  document.getElementById("pet-select").value = appt.pet_id;
+  document.getElementById("vet-select").value = appt.veterinarian_id;
   document.getElementById("reason-input").value = appt.reason;
   document.getElementById("status-select").value = appt.status;
   document.getElementById("notes-input").value = appt.notes || "";
+  selectAppointmentServices(appt.services || []);
   if (appt.scheduled_at) {
     document.getElementById("scheduled-at").value = appt.scheduled_at.slice(0, 16);
   }
+  document.getElementById("scheduled-at").min = "";
   document.getElementById("form-panel").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -229,7 +376,21 @@ function resetForm() {
   document.getElementById("form-title").textContent = "Nueva Cita";
   document.getElementById("appointment-form").reset();
   document.getElementById("appointment-id").value = "";
+  setScheduledAtMinimum();
+  clearAppointmentServices();
 }
+
+function setScheduledAtMinimum() {
+  const scheduledAtInput = document.getElementById("scheduled-at");
+  const now = new Date();
+  now.setSeconds(0, 0);
+  const timezoneOffset = now.getTimezoneOffset() * 60000;
+  scheduledAtInput.min = new Date(now.getTime() - timezoneOffset)
+    .toISOString()
+    .slice(0, 16);
+}
+
+setScheduledAtMinimum();
 
 document.getElementById("btn-reset-form").addEventListener("click", resetForm);
 document.getElementById("btn-nueva-cita").addEventListener("click", function () {
@@ -247,9 +408,22 @@ document.getElementById("appointment-form").addEventListener("submit", async fun
   const reason = document.getElementById("reason-input").value.trim();
   const status = document.getElementById("status-select").value;
   const notes = document.getElementById("notes-input").value.trim();
+  const services = getSelectedServices();
 
   if (!petId || !vetId || !scheduledAt || !reason) {
     showAlert("Por favor completa todos los campos obligatorios (*).", "error");
+    return;
+  }
+
+  if (!id && new Date(scheduledAt).getTime() <= Date.now()) {
+    showAlert("La fecha y hora de la cita debe ser futura.", "error");
+    return;
+  }
+
+  if (services.some(function (service) {
+    return !Number.isInteger(service.quantity) || service.quantity < 1;
+  })) {
+    showAlert("La cantidad de cada servicio debe ser un número entero mayor que cero.", "error");
     return;
   }
 
@@ -259,11 +433,12 @@ document.getElementById("appointment-form").addEventListener("submit", async fun
     scheduled_at: scheduledAt,
     reason: reason,
     status: status,
-notes: notes || null
+    notes: notes || null,
+    services: services
 };
 try {
 const url = id ? API_BASE + "/appointments/" + id : API_BASE + "/appointments";
-const method = id ? "PUT" : "POST";
+const method = id ? "PATCH" : "POST";
 const res = await fetch(url, {
 method: method,
 headers: { "Content-Type": "application/json" },
@@ -274,6 +449,13 @@ const errData = await res.json().catch(function () { return {}; });
 throw new Error(errData.detail || "Error al guardar (HTTP " + res.status + "). Verifica que " + method + " esté implementado en el backend.");
 }
 showAlert(id ? "Cita #" + id + " actualizada correctamente." : "Cita creada exitosamente.", "success");
+if (!id) {
+  currentStatusFilter = "";
+  searchInput.value = "";
+  document.querySelectorAll(".pill").forEach(function (button) {
+    button.classList.toggle("active", button.dataset.status === "");
+  });
+}
 resetForm();
 loadAppointments();
 } catch (err) {

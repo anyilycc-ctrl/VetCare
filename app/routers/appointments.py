@@ -1,8 +1,11 @@
-"""Rutas del módulo de citas (tabla `appointments`).
+"""Rutas del módulo de citas y su relación con servicios.
 
-Todo el SQL se escribe a mano y con parámetros (%s), sin ORM.
-Los valores que llegan del usuario NUNCA se concatenan al texto del SQL:
-viajan aparte y la base de datos no los ejecuta como código.
+Cada cita se guarda en `appointments`; mascota, dueño, veterinario y
+especialidad se leen de sus tablas relacionadas. Los servicios se guardan
+en la tabla intermedia `appointment_services`.
+
+El SQL se escribe a mano, usa alias T1, T2, etc., y parametriza los valores
+del usuario con %s para que no se interpreten como parte de la consulta.
 """
 
 from typing import List, Optional
@@ -14,6 +17,7 @@ from app.database import get_db
 from app.schemas import (
     AppointmentCreate,
     AppointmentResponse,
+    AppointmentServiceInput,
     AppointmentStatus,
     AppointmentUpdate,
 )
@@ -23,6 +27,8 @@ router = APIRouter(prefix="/api/appointments", tags=["Citas (appointments)"])
 BASE_APPOINTMENT_SELECT_QUERY = """
     SELECT
         T1.id,
+        T1.pet_id,
+        T1.veterinarian_id,
         T1.scheduled_at,
         T1.reason,
         T1.status,
@@ -30,13 +36,94 @@ BASE_APPOINTMENT_SELECT_QUERY = """
         T2.name AS pet_name,
         CONCAT(T3.first_name, ' ', T3.last_name) AS owner_name,
         CONCAT(T4.first_name, ' ', T4.last_name) AS veterinarian_name,
-        T5.name AS specialty_name
+        T5.name AS specialty_name,
+        COALESCE(
+            (
+                -- La subconsulta devuelve los servicios de esta cita como una lista JSON.
+                SELECT json_agg(
+                    json_build_object(
+                        'service_id', T7.id,
+                        'name', T7.name,
+                        'quantity', T6.quantity,
+                        'unit_price', T6.unit_price::text
+                    ) ORDER BY T7.name
+                )
+                FROM vetcare.appointment_services T6
+                INNER JOIN vetcare.services T7 ON T6.service_id = T7.id
+                WHERE T6.appointment_id = T1.id
+            ),
+            '[]'::json
+        ) AS services
     FROM vetcare.appointments T1
     INNER JOIN vetcare.pets T2          ON T1.pet_id = T2.id
     INNER JOIN vetcare.clients T3       ON T2.client_id = T3.id
     INNER JOIN vetcare.veterinarians T4 ON T1.veterinarian_id = T4.id
     INNER JOIN vetcare.specialties T5   ON T4.specialty_id = T5.id
 """
+
+
+def sync_appointment_services(
+    db_cursor,
+    appointment_id: int,
+    services: List[AppointmentServiceInput],
+):
+    """Sincroniza la lista de servicios de una cita con la tabla intermedia.
+
+    Quita asociaciones que ya no están seleccionadas, agrega las nuevas con
+    el precio actual del catálogo y solo cambia la cantidad de las existentes
+    para conservar el precio que ya se había guardado.
+    """
+    service_ids = [service.service_id for service in services]
+
+    if service_ids:
+        # Los marcadores se generan según la cantidad de IDs; los IDs siguen parametrizados.
+        placeholders = ", ".join(["%s"] * len(service_ids))
+        db_cursor.execute(
+            f"""
+                DELETE FROM vetcare.appointment_services
+                WHERE appointment_id = %s
+                  AND service_id NOT IN ({placeholders});
+            """,
+            [appointment_id, *service_ids],
+        )
+    else:
+        db_cursor.execute(
+            "DELETE FROM vetcare.appointment_services WHERE appointment_id = %s;",
+            [appointment_id],
+        )
+
+    for service in services:
+        db_cursor.execute(
+            """
+                INSERT INTO vetcare.appointment_services (
+                    appointment_id,
+                    service_id,
+                    quantity,
+                    unit_price
+                )
+                SELECT %s, T1.id, %s, T1.price
+                FROM vetcare.services T1
+                WHERE T1.id = %s
+                  AND (
+                      T1.is_active = TRUE
+                      OR EXISTS (
+                          SELECT 1
+                          FROM vetcare.appointment_services T2
+                          WHERE T2.appointment_id = %s
+                            AND T2.service_id = T1.id
+                      )
+                  )
+                ON CONFLICT (appointment_id, service_id)
+                DO UPDATE SET quantity = EXCLUDED.quantity
+                RETURNING service_id;
+            """,
+            [appointment_id, service.quantity, service.service_id, appointment_id],
+        )
+        if not db_cursor.fetchone():
+            raise HTTPException(
+                status_code=400,
+                detail=f"El servicio {service.service_id} no existe o no está activo",
+            )
 
 
 @router.get("", response_model=List[AppointmentResponse])
@@ -48,7 +135,7 @@ def list_appointments(
     ),
     db_connection=Depends(get_db),
 ):
-    """Lista las citas con nombres legibles usando alias T1..T5."""
+    """Lista citas; el parámetro opcional `status` filtra por estado."""
     sql_query = BASE_APPOINTMENT_SELECT_QUERY
     query_params = []
 
@@ -69,7 +156,7 @@ def get_appointment(
     appointment_id: int = Path(..., gt=0, description="ID de la cita"),
     db_connection=Depends(get_db),
 ):
-    """Obtiene una cita por su ID con nombres legibles."""
+    """Busca una cita por ID y responde 404 cuando no existe."""
     sql_query = f"{BASE_APPOINTMENT_SELECT_QUERY} WHERE T1.id = %s;"
     query_params = [appointment_id]
 
@@ -88,7 +175,11 @@ def create_appointment(
     appointment_payload: AppointmentCreate,
     db_connection=Depends(get_db),
 ):
-    """Crea una cita en vetcare.appointments y devuelve el registro completo."""
+    """Crea la cita y sus servicios dentro de la misma transacción.
+
+    Al final vuelve a consultar los datos relacionados para responder con el
+    mismo formato que usa el listado.
+    """
     insert_sql_query = """
         INSERT INTO vetcare.appointments (
             pet_id,
@@ -117,13 +208,19 @@ def create_appointment(
             inserted_row = db_cursor.fetchone()
             created_appointment_id = inserted_row["id"]
 
+            sync_appointment_services(
+                db_cursor,
+                created_appointment_id,
+                appointment_payload.services,
+            )
+
             db_cursor.execute(created_appointment_query, [created_appointment_id])
             created_appointment = db_cursor.fetchone()
             return created_appointment
     except ForeignKeyViolation:
         raise HTTPException(
             status_code=400,
-            detail="La mascota (pet_id) o el veterinario (veterinarian_id) no existe",
+            detail="La mascota, el veterinario o el servicio indicado no existe",
         )
 
 
@@ -133,37 +230,81 @@ def update_appointment(
     appointment_id: int = Path(..., gt=0, description="ID de la cita"),
     db_connection=Depends(get_db),
 ):
-    """Actualiza campos de una cita con SQL explícito y parametrizado."""
-    update_sql_query = """
-        UPDATE vetcare.appointments T1
-        SET
-            pet_id = COALESCE(%s, T1.pet_id),
-            veterinarian_id = COALESCE(%s, T1.veterinarian_id),
-            scheduled_at = COALESCE(%s, T1.scheduled_at),
-            reason = COALESCE(%s, T1.reason),
-            status = COALESCE(%s, T1.status),
-            notes = COALESCE(%s, T1.notes)
-        WHERE T1.id = %s
-        RETURNING T1.id;
+    """Actualiza solo los campos enviados en PATCH.
+
+    `notes: null` limpia las notas. Si se envía `services`, la lista reemplaza
+    las asociaciones actuales; una lista vacía las elimina todas.
     """
-    update_params = [
-        appointment_update_payload.pet_id,
-        appointment_update_payload.veterinarian_id,
-        appointment_update_payload.scheduled_at,
-        appointment_update_payload.reason,
-        appointment_update_payload.status,
-        appointment_update_payload.notes,
-        appointment_id,
-    ]
+    provided_fields = appointment_update_payload.model_fields_set
+
+    if not provided_fields:
+        raise HTTPException(
+            status_code=400,
+            detail="Debes enviar al menos un campo para actualizar",
+        )
+
+    set_clauses = []
+    update_params = []
+
+    # Los nombres de columna vienen de este mapa fijo; los valores del usuario
+    # siempre se envían aparte como parámetros (%s).
+    field_to_column_map = {
+        "pet_id": "pet_id",
+        "veterinarian_id": "veterinarian_id",
+        "scheduled_at": "scheduled_at",
+        "reason": "reason",
+        "status": "status",
+        "notes": "notes",
+    }
+
+    for field_name, column_name in field_to_column_map.items():
+        if field_name in provided_fields:
+            field_value = getattr(appointment_update_payload, field_name)
+            if field_name != "notes" and field_value is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"El campo '{field_name}' no puede ser nulo",
+                )
+            set_clauses.append(f"{column_name} = %s")
+            update_params.append(field_value)
+
     updated_appointment_query = f"{BASE_APPOINTMENT_SELECT_QUERY} WHERE T1.id = %s;"
 
     try:
         with db_connection.cursor() as db_cursor:
-            db_cursor.execute(update_sql_query, update_params)
-            updated_row = db_cursor.fetchone()
+            if set_clauses:
+                set_clause_sql = ",\n            ".join(set_clauses)
+                update_sql_query = f"""
+                    UPDATE vetcare.appointments T1
+                    SET
+                        {set_clause_sql}
+                    WHERE T1.id = %s
+                    RETURNING T1.id;
+                """
+                update_params.append(appointment_id)
+                db_cursor.execute(update_sql_query, update_params)
+                updated_row = db_cursor.fetchone()
+            else:
+                db_cursor.execute(
+                    "SELECT id FROM vetcare.appointments WHERE id = %s;",
+                    [appointment_id],
+                )
+                updated_row = db_cursor.fetchone()
 
             if not updated_row:
                 raise HTTPException(status_code=404, detail="Cita no encontrada")
+
+            if "services" in provided_fields:
+                if appointment_update_payload.services is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="El campo 'services' no puede ser nulo; envía [] para quitar los servicios",
+                    )
+                sync_appointment_services(
+                    db_cursor,
+                    appointment_id,
+                    appointment_update_payload.services,
+                )
 
             db_cursor.execute(updated_appointment_query, [appointment_id])
             updated_appointment = db_cursor.fetchone()
@@ -171,7 +312,7 @@ def update_appointment(
     except ForeignKeyViolation:
         raise HTTPException(
             status_code=400,
-            detail="La mascota (pet_id) o el veterinario (veterinarian_id) no existe",
+            detail="La mascota, el veterinario o el servicio indicado no existe",
         )
 
 
@@ -180,7 +321,7 @@ def delete_appointment(
     appointment_id: int = Path(..., gt=0, description="ID de la cita"),
     db_connection=Depends(get_db),
 ):
-    """Elimina una cita por su ID."""
+    """Elimina una cita por ID; responde 404 si no se encontró."""
     delete_sql_query = "DELETE FROM vetcare.appointments WHERE id = %s RETURNING id;"
     delete_params = [appointment_id]
 
