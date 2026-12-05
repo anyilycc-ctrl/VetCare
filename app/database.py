@@ -7,6 +7,9 @@ de entorno DATABASE_URL.
 
 - En el computador: se define en el archivo `.env` (que NO se sube a GitHub).
 - En Render: se define en Environment > Environment Variables.
+
+No se usa ORM: las rutas escriben su propio SQL parametrizado (%s) y lo
+ejecutan con psycopg 3.
 """
 
 import os
@@ -16,7 +19,7 @@ import psycopg
 from dotenv import load_dotenv
 from psycopg.rows import dict_row
 
-# Busca el archivo .env en la raíz del proyecto (una carpeta arriba de /backend).
+# Busca el archivo .env en la raíz del proyecto (una carpeta arriba de /app).
 # Si el archivo no existe (como en Render), no pasa nada: se usan las
 # variables de entorno que ya tenga el sistema.
 env_path = Path(__file__).resolve().parent.parent / ".env"
@@ -41,4 +44,23 @@ def get_connection():
     ({"id": 1, "status": "Programada", ...}), que FastAPI convierte
     directamente a JSON.
     """
-    return psycopg.connect(DATABASE_URL, row_factory=dict_row)
+    return psycopg.connect(DATABASE_URL, row_factory=dict_row, connect_timeout=10)
+
+
+def get_db():
+    """Dependencia de FastAPI: entrega una conexión por petición.
+
+    Las rutas la reciben con `conn = Depends(get_db)`. Al terminar la
+    petición la conexión se confirma (o se revierte si hubo error) y se cierra.
+    """
+    with get_connection() as conn:
+        yield conn
+
+
+def check_db():
+    """Verifica la conexión al arrancar (SELECT 1). No crea ni modifica tablas:
+    el esquema se crea con los scripts de content/scripts/."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT 1 AS ok;")
+            return cur.fetchone()["ok"] == 1

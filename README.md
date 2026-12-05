@@ -1,7 +1,10 @@
 # VetCare - Módulo de citas
 
 Proyecto final de Bases de Datos I (BDI-GB), **grupo 2**.
-Aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas), con SQL escrito a mano y parametrizado sobre PostgreSQL en Neon, **sin ORM**.
+
+## Descripción del proyecto
+
+VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas): una API REST en FastAPI que consulta PostgreSQL (Neon) con **SQL escrito a mano y parametrizado, sin ORM**, y una página web que muestra el listado de citas con sus datos relacionados (mascota, dueño, veterinario y especialidad).
 
 ## Integrantes
 
@@ -17,30 +20,61 @@ Aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el C
 - **El listado muestra (JOIN):** mascota, dueño y veterinario
 - **Reto particular:** cambiar el estado de la cita (`Programada`, `Completada`, `Cancelada`)
 
-## Tecnologías
+## Arquitectura del sistema
 
-- Base de datos: PostgreSQL 16 en [Neon](https://neon.tech)
-- Backend: Python + FastAPI + psycopg 3 (con autorización del docente en lugar de Node.js + Express)
-- Frontend: HTML, CSS y JavaScript (lo sirve el mismo backend en `/`)
-- Despliegue del backend: Render
+![Arquitectura](diagramas/arquitectura.png)
 
-## Estructura del repositorio
+### Stack tecnológico
+
+- **Base de datos:** PostgreSQL 16 en [Neon](https://neon.tech)
+- **Backend:** Python 3.11 + FastAPI + psycopg 3 (con autorización del docente en lugar de Node.js + Express)
+- **Acceso a datos:** SQL a mano con parámetros (`%s`), **sin ORM**
+- **Validación:** Pydantic (esquemas de respuesta y valores permitidos)
+- **Frontend:** HTML, CSS y JavaScript (lo sirve el mismo backend en `/`)
+- **Despliegue:** Render (un solo servicio para la página y la API)
+
+### Componentes principales
+
+1. **Aplicación FastAPI** (`app/main.py`): crea la app, configura CORS, registra los routers, maneja errores de conexión y sirve el frontend.
+2. **Conexión a PostgreSQL** (`app/database.py`): abre conexiones con el usuario de mínimo privilegio `vetcare_app` y las entrega a cada ruta como dependencia (`Depends(get_db)`).
+3. **Esquemas** (`app/schemas.py`): definen la forma de las respuestas y los estados válidos de una cita.
+4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL. Hoy: `appointments.py`.
+5. **Frontend** (`frontend/`): tabla de citas, contadores por estado, filtros y búsqueda.
+
+## Estructura del proyecto
+
+La API sigue la organización del proyecto de referencia del docente (`app/` con `main.py`, `database.py`, `schemas.py` y `routers/`). La diferencia es que **no hay `models.py`** porque el enunciado no permite ORM: las tablas se crean con los scripts SQL y las consultas se escriben a mano en cada router.
 
 ```
-backend/
-  main.py        Rutas de la API y su SQL
-  db.py          Conexión a la base de datos
-frontend/        Página web (index.html, app.js, styles.css)
-content/scripts/ Scripts SQL del docente (roles, esquema, datos, permisos)
-diagramas/       Modelo ER, arquitectura y flujo de usuario
-sql/             crud.sql y reportes.sql _(pendiente)_
-requirements.txt Dependencias de Python
-.env.example     Plantilla de la configuración (sin claves reales)
+VetCare/
+├── app/
+│   ├── __init__.py
+│   ├── main.py              # Punto de entrada: app FastAPI, CORS, routers, /api, /api/health
+│   ├── database.py          # Conexión a PostgreSQL (psycopg) y dependencia get_db
+│   ├── schemas.py           # Esquemas Pydantic (respuestas y estados válidos)
+│   └── routers/
+│       ├── __init__.py
+│       └── appointments.py  # Rutas /api/appointments con su SQL parametrizado
+├── frontend/                # Página web (index.html, app.js, styles.css)
+├── content/
+│   ├── scripts/             # Scripts SQL del docente (roles, esquema, datos, permisos)
+│   └── docs/                # Enunciado del proyecto
+├── diagramas/               # Modelo ER, arquitectura y flujo de usuario (.png y .svg)
+├── docs/capturas/           # Capturas de pantalla usadas en este README
+├── requirements.txt         # Dependencias de Python
+├── .env.example             # Plantilla de variables de entorno (sin claves reales)
+└── README.md
 ```
 
-## Cómo ejecutar el proyecto
+## Requisitos previos
 
-### 1. Base de datos en Neon
+- Python 3.11 o superior
+- Cuenta en Neon (PostgreSQL)
+- Navegador web moderno
+
+## Instalación y configuración
+
+### Paso 1: Base de datos en Neon
 
 1. Crea un proyecto en Neon.
 2. En el SQL Editor, sobre la base `neondb`, **cambia las contraseñas** de `content/scripts/00_database_roles.sql` y ejecútalo.
@@ -49,35 +83,77 @@ requirements.txt Dependencias de Python
 
 > No vuelvas a ejecutar `00_database_roles.sql` con datos que quieras conservar: empieza con `DROP DATABASE`.
 
-### 2. Backend en tu computador
+### Paso 2: Clonar el repositorio y crear el entorno virtual
 
 ```bash
+git clone https://github.com/anyilycc-ctrl/VetCare.git
+cd VetCare
 python -m venv .venv
-# Windows: .venv\Scripts\activate      Mac/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env        # Windows: copy .env.example .env
-# Edita .env y pon la cadena de conexión de vetcare_app
-uvicorn backend.main:app --reload
+
+# Windows
+.venv\Scripts\activate
+
+# Linux/Mac
+source .venv/bin/activate
 ```
 
-Se ejecuta desde la **raíz** del proyecto (no desde `backend/`). La página queda en <http://127.0.0.1:8000/> y la documentación interactiva en <http://127.0.0.1:8000/docs>.
+### Paso 3: Instalar dependencias
 
-### 3. Despliegue en Render
+```bash
+pip install -r requirements.txt
+```
+
+### Paso 4: Configurar variables de entorno
+
+Copia la plantilla y completa los valores:
+
+```bash
+cp .env.example .env        # Windows: copy .env.example .env
+```
+
+| Variable | Obligatoria | Descripción | Ejemplo |
+|----------|-------------|-------------|---------|
+| `DATABASE_URL` | Sí | Cadena de conexión de **`vetcare_app`** a la base `vetcare` en Neon | `postgresql://vetcare_app:TU_CLAVE@TU_HOST.neon.tech/vetcare?sslmode=require` |
+| `ALLOWED_ORIGINS` | No | Orígenes que pueden llamar a la API desde el navegador, separados por coma. Si se omite, se permite cualquiera (`*`) | `https://tu-servicio.onrender.com` |
+
+Notas:
+- La línea debe empezar exactamente con `DATABASE_URL=` (sin espacios ni comillas).
+- Si la clave tiene símbolos como `@ : / ? #`, deben ir codificados en la URL.
+- El archivo `.env` está en `.gitignore`: **nunca se sube a GitHub**.
+
+### Paso 5: Ejecutar la aplicación
+
+Desde la **raíz** del proyecto (no desde `app/`):
+
+```bash
+uvicorn app.main:app --reload
+```
+
+La aplicación queda disponible en:
+- Página web: <http://127.0.0.1:8000/>
+- Documentación interactiva (Swagger): <http://127.0.0.1:8000/docs>
+- Documentación alternativa (ReDoc): <http://127.0.0.1:8000/redoc>
+- Estado de la API: <http://127.0.0.1:8000/api/health>
+
+## Despliegue en Render
 
 1. Render > New > **Web Service** > conecta este repositorio, rama `main`.
 2. Language: `Python 3`.
 3. Build Command: `pip install -r requirements.txt`
-4. Start Command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-5. En Environment agrega `DATABASE_URL` con la cadena de `vetcare_app`.
-6. Prueba `https://<tu-servicio>.onrender.com/` (la página), `/api/appointments` (los datos) y `/docs`.
+4. Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+5. En **Environment > Environment Variables** agrega:
+   - `DATABASE_URL` = cadena de conexión de `vetcare_app` (la misma del `.env`).
+   - `ALLOWED_ORIGINS` (opcional) = la URL del servicio, por ejemplo `https://tu-servicio.onrender.com`.
+6. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
 
 En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
 
-## Endpoints
+## Endpoints de la API
 
 | Método | Ruta | SQL que ejecuta | Estado |
 |--------|------|-----------------|--------|
 | GET | `/api` | (ninguno: confirma que la API está encendida) | Listo |
+| GET | `/api/health` | `SELECT 1` (verifica la conexión con la base) | Listo |
 | GET | `/api/appointments` | `SELECT ... JOIN` (filtro opcional `?status=`) | Listo |
 | GET | `/api/appointments/{id}` | `SELECT ... WHERE id = %s` | Pendiente |
 | POST | `/api/appointments` | `INSERT ... VALUES (%s, ...)` | Pendiente |
@@ -85,13 +161,169 @@ En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de
 | DELETE | `/api/appointments/{id}` | `DELETE ... WHERE id = %s` | Pendiente |
 | PATCH | `/api/appointments/{id}/status` | `UPDATE ... SET status = %s` | Pendiente |
 
-Todas las consultas usan parámetros (`%s`); ningún valor del usuario se concatena al texto del SQL.
+### GET /api
 
-## Seguridad
+```json
+{ "message": "API de VetCare funcionando", "version": "1.0.0", "docs": "/docs" }
+```
 
-- La aplicación se conecta con `vetcare_app` (mínimo privilegio: sin CREATE, ALTER, DROP ni TRUNCATE), nunca con `vetcare_admin`.
-- Las credenciales viven en `.env` (local) o en las variables de entorno de Render. El archivo `.env` está en `.gitignore`.
+### GET /api/health
+
+```json
+{ "status": "ok", "database": "conectada" }
+```
+
+Si la base no responde, `database` cambia a `"sin conexión"`.
+
+### GET /api/appointments
+
+Lista las citas, de la más reciente a la más antigua, con nombres legibles en lugar de ids.
+
+**Query parameter opcional:** `status` = `Programada` | `Completada` | `Cancelada`.
+
+**Response (200):**
+```json
+[
+  {
+    "id": 148,
+    "scheduled_at": "2026-10-09T10:00:00",
+    "reason": "Control general",
+    "status": "Cancelada",
+    "notes": "El propietario canceló la cita.",
+    "pet_name": "Bolita",
+    "owner_name": "Valentina Salazar Ramírez",
+    "veterinarian_name": "Luis Ospina Ruiz",
+    "specialty_name": "Animales exóticos"
+  }
+]
+```
+
+**SQL que ejecuta** (en `app/routers/appointments.py`):
+
+```sql
+SELECT
+    T1.id, T1.scheduled_at, T1.reason, T1.status, T1.notes,
+    T2.name AS pet_name,
+    CONCAT(T3.first_name, ' ', T3.last_name) AS owner_name,
+    CONCAT(T4.first_name, ' ', T4.last_name) AS veterinarian_name,
+    T5.name AS specialty_name
+FROM vetcare.appointments T1
+INNER JOIN vetcare.pets T2          ON T1.pet_id = T2.id            -- nombre de la mascota
+INNER JOIN vetcare.clients T3       ON T2.client_id = T3.id         -- dueño (cita -> mascota -> dueño)
+INNER JOIN vetcare.veterinarians T4 ON T1.veterinarian_id = T4.id   -- veterinario
+INNER JOIN vetcare.specialties T5   ON T4.specialty_id = T5.id      -- especialidad del veterinario
+WHERE T1.status = %s            -- solo si llega ?status=
+ORDER BY T1.scheduled_at DESC, T1.id DESC;
+```
+
+Se usa `INNER JOIN` porque `pet_id` y `veterinarian_id` son `NOT NULL`: toda cita tiene mascota y veterinario.
+
+### Errores manejados
+
+| Código | Cuándo ocurre | Respuesta |
+|--------|---------------|-----------|
+| 422 | `status` no es `Programada`, `Completada` ni `Cancelada` | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
+| 503 | La base de datos no responde o las credenciales son incorrectas | `{"detail": "No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos."}` (el detalle técnico solo queda en el log del servidor) |
+
+## Modelo de datos
+
+![Modelo entidad-relación](diagramas/modelo_er.png)
+
+### Tabla: appointments
+
+| Campo | Tipo | Descripción |
+|-------|------|-------------|
+| id | INT (PK, identity) | Identificador de la cita |
+| pet_id | INT (FK → pets) | Mascota atendida |
+| veterinarian_id | INT (FK → veterinarians) | Veterinario asignado |
+| scheduled_at | TIMESTAMP | Fecha y hora de la cita |
+| reason | VARCHAR(200) | Motivo de la consulta |
+| status | VARCHAR(15) | `Programada` (por defecto), `Completada` o `Cancelada` (CHECK) |
+| notes | TEXT | Notas clínicas (opcional) |
+| created_at | TIMESTAMP | Fecha de registro (por defecto `NOW()`) |
+
+Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 completadas y 18 canceladas).
+
+## Flujo de datos
+
+![Flujo de usuario](diagramas/flujo_usuario.png)
+
+### Consulta del listado
+
+1. El usuario abre la página (`/`); `frontend/app.js` llama a `GET /api/appointments`.
+2. FastAPI valida el parámetro `status` (si viene) contra los estados permitidos.
+3. `get_db` abre una conexión con `vetcare_app`.
+4. El router ejecuta el `SELECT ... JOIN` con el valor como parámetro (`%s`).
+5. Cada fila llega como diccionario y FastAPI la valida con `AppointmentResponse` y la devuelve como JSON.
+6. Al terminar la petición la conexión se cierra.
+7. La página pinta la tabla y los contadores por estado.
 
 ## Capturas de pantalla
 
-_(Agregar aquí: listado de citas, formulario, cambio de estado, reportes y un error manejado.)_
+### Listado de citas (página web)
+Contadores por estado, filtros, búsqueda y la tabla con mascota, dueño, veterinario y especialidad obtenidos por JOIN.
+
+![Listado de citas](docs/capturas/01_listado_citas.png)
+
+### Documentación interactiva (Swagger, `/docs`)
+Endpoints agrupados por módulo (`Citas (appointments)` y `General`) y los esquemas de respuesta.
+
+![Swagger](docs/capturas/02_swagger_docs.png)
+
+### Documentación alternativa (ReDoc, `/redoc`)
+Muestra la explicación de cada JOIN, el parámetro `status` y un ejemplo de respuesta.
+
+![ReDoc](docs/capturas/03_redoc.png)
+
+### Filtro por estado (`/api/appointments?status=Cancelada`)
+Respuesta JSON con solo las 18 citas canceladas.
+
+![JSON filtrado](docs/capturas/04_json_filtro_cancelada.png)
+
+### Error manejado: estado inválido (`?status=Otro`)
+La API responde 422 e indica los valores permitidos.
+
+![Error 422](docs/capturas/05_error_422_estado_invalido.png)
+
+### Estado de la API (`/api/health`)
+
+![Health check](docs/capturas/06_health.png)
+
+## Seguridad
+
+- **Mínimo privilegio:** la aplicación se conecta con `vetcare_app` (solo SELECT, INSERT, UPDATE y DELETE; sin CREATE, ALTER, DROP ni TRUNCATE), nunca con `vetcare_admin`.
+- **SQL parametrizado:** todas las consultas usan `%s`; ningún valor del usuario se concatena al texto del SQL, lo que evita la inyección SQL.
+- **Validación de entrada:** los estados permitidos se validan con Pydantic antes de ejecutar cualquier consulta.
+- **Credenciales fuera del código:** viven en `.env` (local) o en las variables de entorno de Render. `.env` está en `.gitignore` y `.env.example` solo tiene valores de ejemplo.
+- **Conexión cifrada:** `sslmode=require` en la cadena de Neon.
+- **Errores sin filtrar detalles:** si falla la conexión, el cliente recibe un mensaje genérico (503) y el detalle técnico queda solo en el log.
+- **CORS configurable:** `ALLOWED_ORIGINS` permite limitar qué dominios pueden llamar a la API.
+
+## Solución de problemas
+
+### `RuntimeError: No se encontró la variable DATABASE_URL`
+- Verifica que el archivo `.env` existe en la **raíz** del proyecto (no dentro de `app/`).
+- Verifica que la línea empieza exactamente con `DATABASE_URL=`.
+
+### `password authentication failed for user 'vetcare_app'`
+- La contraseña de `.env` (o de Render) no coincide con la de Neon. Copia de nuevo la cadena desde Neon > **Connect**, eligiendo el rol `vetcare_app` y la base `vetcare`.
+- Después de editar `.env`, reinicia `uvicorn`: el archivo solo se lee al arrancar.
+
+### `/api/health` responde `"database": "sin conexión"` o `/api/appointments` responde 503
+- Mismo origen que el punto anterior, o el proyecto de Neon está suspendido: ábrelo en la consola de Neon para despertarlo.
+
+### `ModuleNotFoundError: No module named 'app'`
+- Ejecuta `uvicorn` desde la raíz del proyecto, no desde la carpeta `app/`.
+
+## Historial del proyecto
+
+| Fecha | Avance |
+|-------|--------|
+| 2026-11-27 | Creación del repositorio |
+| 2026-11-29 | Ficha del proyecto, scripts SQL del docente y diagramas (ER, arquitectura, flujo de usuario) |
+| 2026-11-30 | Primer endpoint FastAPI de citas |
+| 2026-12-01 | Listado con JOIN (mascota, dueño, veterinario) en `/api/appointments`; README, `.env.example` y `.gitignore`; contraseñas retiradas del script de roles |
+| 2026-12-02 | Interfaz inicial de citas conectada a `GET /api/appointments` (PR #1) |
+| 2026-12-02 | Frontend servido desde FastAPI y URL relativa de la API para Render |
+| 2026-12-04 | **Avance 1** presentado: base de datos en Neon y primer listado |
+| 2026-12-04 | Correcciones del docente: API reorganizada como el proyecto de referencia (`app/`, `routers/`, `schemas.py`), `/api/health`, manejo de errores 503, variables de entorno documentadas y capturas en este README |

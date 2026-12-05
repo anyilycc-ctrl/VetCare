@@ -1,44 +1,27 @@
-"""API REST de VetCare - módulo de citas (tabla `appointments`).
+"""Rutas del módulo de citas (tabla `appointments`).
 
 Todo el SQL se escribe a mano y con parámetros (%s), sin ORM.
 Los valores que llegan del usuario NUNCA se concatenan al texto del SQL:
 viajan aparte y la base de datos no los ejecuta como código.
 """
 
-from pathlib import Path
-from typing import Literal
+from typing import List, Optional
 
-from fastapi import FastAPI, Query
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi import APIRouter, Depends, Query
 
-from backend.db import get_connection
+from app.database import get_db
+from app.schemas import AppointmentResponse, AppointmentStatus
 
-app = FastAPI(title="VetCare API")
-
-# CORS: permite que el frontend (otro origen) llame a esta API desde el navegador.
-# "*" sirve mientras desarrollamos; al final se puede limitar al dominio del frontend.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# Estados permitidos: son los mismos del CHECK de la tabla appointments.
-# Si llega otro valor, FastAPI responde 422 sin tocar la base de datos.
-AppointmentStatus = Literal["Programada", "Completada", "Cancelada"]
+router = APIRouter(prefix="/api/appointments", tags=["Citas (appointments)"])
 
 
-@app.get("/api")
-def root():
-    """Ruta de prueba: confirma que la API está encendida."""
-    return {"message": "API de VetCare funcionando"}
-
-
-@app.get("/api/appointments")
-def list_appointments(status: AppointmentStatus | None = Query(default=None)):
+@router.get("", response_model=List[AppointmentResponse])
+def list_appointments(
+    status: Optional[AppointmentStatus] = Query(
+        default=None, description="Filtra por estado: Programada, Completada o Cancelada"
+    ),
+    conn=Depends(get_db),
+):
     """Lista las citas con nombres legibles (no solo ids).
 
     Parámetro opcional ?status=Programada|Completada|Cancelada para filtrar.
@@ -79,14 +62,6 @@ def list_appointments(status: AppointmentStatus | None = Query(default=None)):
     # Más recientes primero; el id desempata citas a la misma hora.
     sql += " ORDER BY T1.scheduled_at DESC, T1.id DESC;"
 
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(sql, params)
-            return cur.fetchall()
-
-
-# El frontend (frontend/index.html, app.js, styles.css) se sirve desde la raíz "/".
-# Así en Render hay un solo servicio y una sola URL para la página y la API.
-# Va al final para que las rutas /api/... de arriba tengan prioridad.
-FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        return cur.fetchall()
