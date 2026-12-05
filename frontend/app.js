@@ -362,7 +362,9 @@ function startEdit(id) {
   document.getElementById("pet-select").value = appt.pet_id;
   document.getElementById("vet-select").value = appt.veterinarian_id;
   document.getElementById("reason-input").value = appt.reason;
-  document.getElementById("status-select").value = appt.status;
+  const statusSelect = document.getElementById("status-select");
+  statusSelect.disabled = false;
+  statusSelect.value = appt.status;
   document.getElementById("notes-input").value = appt.notes || "";
   selectAppointmentServices(appt.services || []);
   if (appt.scheduled_at) {
@@ -376,6 +378,9 @@ function resetForm() {
   document.getElementById("form-title").textContent = "Nueva Cita";
   document.getElementById("appointment-form").reset();
   document.getElementById("appointment-id").value = "";
+  const statusSelect = document.getElementById("status-select");
+  statusSelect.disabled = true;
+  statusSelect.value = "Programada";
   setScheduledAtMinimum();
   clearAppointmentServices();
 }
@@ -406,7 +411,7 @@ document.getElementById("appointment-form").addEventListener("submit", async fun
   const vetId = Number(document.getElementById("vet-select").value);
   const scheduledAt = document.getElementById("scheduled-at").value;
   const reason = document.getElementById("reason-input").value.trim();
-  const status = document.getElementById("status-select").value;
+  const status = id ? document.getElementById("status-select").value : "Programada";
   const notes = document.getElementById("notes-input").value.trim();
   const services = getSelectedServices();
 

@@ -99,8 +99,9 @@ class AppointmentCreate(BaseModel):
     veterinarian_id: int = Field(..., gt=0, description="ID del veterinario")
     scheduled_at: datetime = Field(..., description="Fecha y hora futura de la cita")
     reason: str = Field(..., min_length=1, description="Motivo de la consulta")
-    status: AppointmentStatus = Field(
-        default="Programada", description="Estado inicial de la cita"
+    status: Literal["Programada"] = Field(
+        default="Programada",
+        description="Una cita nueva siempre se crea como Programada",
     )
     notes: Optional[str] = Field(default=None, description="Notas clínicas opcionales")
     services: List[AppointmentServiceInput] = Field(
