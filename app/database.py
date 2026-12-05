@@ -25,11 +25,20 @@ from psycopg.rows import dict_row
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(env_path)
 
-DATABASE_URL = os.getenv("DATABASE_URL")
+# .strip() quita espacios y saltos de línea que se cuelan al copiar y pegar la
+# cadena (por ejemplo en Render), y .strip('"\'') quita comillas alrededor.
+DATABASE_URL = (os.getenv("DATABASE_URL") or "").strip().strip("\"'").strip()
 if not DATABASE_URL:
     raise RuntimeError(
         "No se encontró la variable DATABASE_URL. "
         "Créala en el archivo .env (local) o en Environment (Render)."
+    )
+if not DATABASE_URL.startswith(("postgresql://", "postgres://")):
+    # No se muestra el valor para no exponer la contraseña en los logs.
+    raise RuntimeError(
+        "DATABASE_URL no tiene el formato esperado: debe empezar con "
+        "'postgresql://'. Revisa que no incluya comentarios (#) ni el texto "
+        "'DATABASE_URL=' dentro del valor."
     )
 
 

@@ -4,6 +4,10 @@ Proyecto final de Bases de Datos I (BDI-GB), **grupo 2**.
 
 ## Descripción del proyecto
 
+**Sitio desplegado:** <https://vetcare-iio3.onrender.com> · API: [`/api/appointments`](https://vetcare-iio3.onrender.com/api/appointments) · Documentación: [`/docs`](https://vetcare-iio3.onrender.com/docs) · Estado: [`/api/health`](https://vetcare-iio3.onrender.com/api/health)
+
+> Está en el plan gratis de Render: si nadie lo visita en 15 minutos se apaga, y la primera visita tarda cerca de un minuto en cargar.
+
 VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas): una API REST en FastAPI que consulta PostgreSQL (Neon) con **SQL escrito a mano y parametrizado, sin ORM**, y una página web que muestra el listado de citas con sus datos relacionados (mascota, dueño, veterinario y especialidad).
 
 ## Integrantes
@@ -139,12 +143,16 @@ La aplicación queda disponible en:
 
 ## Despliegue en Render
 
+El servicio está publicado en <https://vetcare-iio3.onrender.com> (servicio `vetcare`, plan Free, creado con el Blueprint desde la URL pública del repositorio).
+
+![Servicio en Render](docs/capturas/07_render_live.jpg)
+
 ### Opción A: Blueprint (recomendada)
 
 El archivo [`render.yaml`](render.yaml) ya trae la configuración del servicio (Python, build, start, health check y variables).
 
-1. Render > **New > Blueprint** > conecta este repositorio, rama `main`.
-2. Render muestra el servicio `vetcare` y pide el valor de `DATABASE_URL`: pega la cadena de conexión de `vetcare_app` (la misma del `.env`).
+1. Render > **New > Blueprint**. Si la cuenta de GitHub no tiene permisos sobre el repositorio, usa **Public Git Repository** con `https://github.com/anyilycc-ctrl/VetCare`.
+2. Render muestra el servicio `vetcare` y pide el valor de `DATABASE_URL`: pega **solo** la cadena de conexión de `vetcare_app` (lo que va después de `DATABASE_URL=` en el `.env`), en una sola línea, sin comentarios ni comillas.
 3. **Apply / Deploy Blueprint** y espera a que el estado diga **Live**.
 4. Prueba `https://<tu-servicio>.onrender.com/api/health`: debe responder `"database": "conectada"`. Luego `/`, `/api/appointments` y `/docs`.
 
@@ -162,6 +170,14 @@ La versión de Python la toma de `.python-version` (3.13).
 6. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
 
 En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
+
+### Actualizar el sitio después de un cambio
+
+Como el servicio se creó desde la URL pública (sin la app de Render en GitHub), un `git push` **no** se despliega solo:
+
+1. Haz push a `main`.
+2. En Render, abre el servicio `vetcare` > **Manual Deploy > Deploy latest commit**.
+3. Cuando el estado diga **Live**, revisa `/api/health`.
 
 ## Endpoints de la API
 
@@ -304,6 +320,11 @@ La API responde 422 e indica los valores permitidos.
 
 ![Health check](docs/capturas/06_health.png)
 
+### Servicio desplegado en Render
+Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la URL pública.
+
+![Render Live](docs/capturas/07_render_live.jpg)
+
 ## Seguridad
 
 - **Mínimo privilegio:** la aplicación se conecta con `vetcare_app` (solo SELECT, INSERT, UPDATE y DELETE; sin CREATE, ALTER, DROP ni TRUNCATE), nunca con `vetcare_admin`.
@@ -319,6 +340,13 @@ La API responde 422 e indica los valores permitidos.
 ### `RuntimeError: No se encontró la variable DATABASE_URL`
 - Verifica que el archivo `.env` existe en la **raíz** del proyecto (no dentro de `app/`).
 - Verifica que la línea empieza exactamente con `DATABASE_URL=`.
+
+### `DATABASE_URL no tiene el formato esperado`
+- El valor no empieza con `postgresql://`: se pegó también un comentario (`#...`) o el texto `DATABASE_URL=`. Deja solo la cadena de conexión.
+- Los espacios, comillas y saltos de línea al inicio o al final se limpian solos (`app/database.py`), pero el texto que sobre en medio no.
+
+### `missing "=" after "#"` o `invalid channel_binding value` (Render)
+- Mismo origen: el valor de `DATABASE_URL` en Render tiene comentarios o líneas extra. En **Environment > Edit** déjalo en una sola línea que termine en `require` y guarda con **Save, rebuild, and deploy**.
 
 ### `password authentication failed for user 'vetcare_app'`
 - La contraseña de `.env` (o de Render) no coincide con la de Neon. Copia de nuevo la cadena desde Neon > **Connect**, eligiendo el rol `vetcare_app` y la base `vetcare`.
@@ -342,3 +370,4 @@ La API responde 422 e indica los valores permitidos.
 | 2026-12-02 | Frontend servido desde FastAPI y URL relativa de la API para Render |
 | 2026-12-04 | **Avance 1** presentado: base de datos en Neon y primer listado |
 | 2026-12-04 | Correcciones del docente: API reorganizada como el proyecto de referencia (`app/`, `routers/`, `schemas.py`), `/api/health`, manejo de errores 503, variables de entorno documentadas y capturas en este README |
+| 2026-12-04 | `render.yaml` y versiones fijas en `requirements.txt`; servicio desplegado desde cero en Render (<https://vetcare-iio3.onrender.com>); limpieza y validación de `DATABASE_URL` |
