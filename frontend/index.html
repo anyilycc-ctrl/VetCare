@@ -62,7 +62,7 @@
             <input
               type="text"
               id="search-input"
-              placeholder="🔍 Buscar mascota, dueño o motivo..."
+              placeholder="🔍 Buscar mascota, dueño, motivo o servicio..."
             />
           </div>
         </div>
@@ -129,8 +129,16 @@
           </div>
 
           <div class="form-group">
-            <label for="status-select">Estado *</label>
-            <select id="status-select" required>
+            <label>Servicios (opcional)</label>
+            <div id="services-list" class="services-list" aria-label="Servicios disponibles">
+              <span class="field-hint">Cargando servicios...</span>
+            </div>
+            <div class="services-total">Total: <span id="services-total">$0</span></div>
+          </div>
+
+          <div class="form-group">
+            <label for="status-select">Estado de la cita</label>
+            <select id="status-select" required disabled>
               <option value="Programada">Programada</option>
               <option value="Completada">Completada</option>
               <option value="Cancelada">Cancelada</option>

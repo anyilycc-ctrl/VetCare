@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import check_db
-from app.routers import appointments
+from app.routers import appointments, catalog
 from app.schemas import ApiInfo, HealthResponse
 
 API_VERSION = "1.0.0"
@@ -65,6 +65,7 @@ app.add_middleware(
 
 # Registrar los routers (uno por módulo)
 app.include_router(appointments.router)
+app.include_router(catalog.router)
 
 
 @app.exception_handler(psycopg.OperationalError)
