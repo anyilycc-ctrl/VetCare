@@ -268,9 +268,9 @@ function renderTable() {
   }).join("");
 }
 
-document.querySelectorAll(".pill").forEach(function (btn) {
+document.querySelectorAll(".pill:not(.report-pill)").forEach(function (btn) {
   btn.addEventListener("click", function () {
-    document.querySelectorAll(".pill").forEach(function (b) { b.classList.remove("active"); });
+    document.querySelectorAll(".pill:not(.report-pill)").forEach(function (b) { b.classList.remove("active"); });
     btn.classList.add("active");
     currentStatusFilter = btn.dataset.status;
     loadAppointments();
@@ -471,7 +471,7 @@ showAlert(id ? "Cita #" + id + " actualizada correctamente." : "Cita creada exit
 if (!id) {
   currentStatusFilter = "";
   searchInput.value = "";
-  document.querySelectorAll(".pill").forEach(function (button) {
+  document.querySelectorAll(".pill:not(.report-pill)").forEach(function (button) {
     button.classList.toggle("active", button.dataset.status === "");
   });
 }
@@ -521,3 +521,101 @@ document.getElementById("view-reportes").classList.toggle("hidden", view !== "re
 });
 });
 loadAppointments();
+
+/* ---------- Reportes ---------- */
+let reportData = null;
+let currentReport = "agenda";
+
+const REPORTS = {
+  agenda: {
+    description: "Las 50 citas más recientes con mascota, dueño, veterinario y especialidad.",
+    columns: [["scheduled_at", "Fecha y hora"], ["pet_name", "Mascota"], ["owner_name", "Dueño"],
+      ["veterinarian_name", "Veterinario"], ["specialty_name", "Especialidad"], ["status", "Estado"]]
+  },
+  pets_without_appointments: {
+    description: "Pacientes registrados que todavía no han tenido una cita.",
+    columns: [["pet_name", "Mascota"], ["owner_name", "Dueño"], ["phone", "Teléfono"]]
+  },
+  by_veterinarian: {
+    description: "Cuántas citas tiene cada profesional (todos los estados).",
+    columns: [["veterinarian_name", "Veterinario"], ["specialty_name", "Especialidad"], ["total", "Total de citas"]]
+  },
+  high_demand: {
+    description: "Profesionales con muchas citas programadas o completadas.",
+    columns: [["veterinarian_name", "Veterinario"], ["specialty_name", "Especialidad"], ["total", "Citas"]]
+  }
+};
+
+function addElement(parent, tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  parent.appendChild(element);
+  return element;
+}
+
+function renderReport() {
+  if (!reportData) return;
+  const report = REPORTS[currentReport];
+  const rows = reportData[currentReport];
+  document.getElementById("report-description").textContent = report.description;
+  document.getElementById("demand-filter").classList.toggle("hidden", currentReport !== "high_demand");
+
+  const chart = document.getElementById("report-chart");
+  chart.innerHTML = "";
+  if (currentReport === "by_veterinarian") {
+    const max = Math.max(1, ...rows.map(function (r) { return r.total; }));
+    rows.forEach(function (r) {
+      const line = addElement(chart, "div", undefined, "bar-row");
+      addElement(line, "span", r.veterinarian_name);
+      const track = addElement(line, "div", undefined, "bar-track");
+      addElement(track, "div", undefined, "bar").style.width = (r.total / max * 90) + "%";
+      addElement(track, "strong", r.total);
+    });
+  }
+
+  const table = document.getElementById("report-table");
+  table.innerHTML = "";
+  const header = addElement(table, "tr");
+  report.columns.forEach(function (column) { addElement(header, "th", column[1]); });
+  rows.forEach(function (row) {
+    const tr = addElement(table, "tr");
+    report.columns.forEach(function (column) {
+      const value = row[column[0]];
+      addElement(tr, "td", column[0] === "scheduled_at" ? formatDateTime(value) : value);
+    });
+  });
+  if (rows.length === 0) {
+    const cell = addElement(addElement(table, "tr"), "td", "No hay datos para este reporte.", "empty-state");
+    cell.colSpan = report.columns.length;
+  }
+}
+
+async function loadReports() {
+  const min = Math.max(0, parseInt(document.getElementById("min-appointments").value, 10) || 0);
+  try {
+    const res = await fetch(API_BASE + "/reports?min_appointments=" + min);
+    if (!res.ok) throw new Error("No se pudieron cargar los reportes (HTTP " + res.status + ").");
+    reportData = await res.json();
+    const vets = reportData.by_veterinarian;
+    document.getElementById("report-total").textContent =
+      vets.reduce(function (sum, v) { return sum + v.total; }, 0);
+    document.getElementById("report-no-visits").textContent = reportData.pets_without_appointments.length;
+    document.getElementById("report-top-vet").textContent =
+      vets.length && vets[0].total ? vets[0].veterinarian_name : "—";
+    renderReport();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+document.querySelectorAll(".report-pill").forEach(function (button) {
+  button.addEventListener("click", function () {
+    document.querySelectorAll(".report-pill").forEach(function (b) { b.classList.remove("active"); });
+    button.classList.add("active");
+    currentReport = button.dataset.report;
+    renderReport();
+  });
+});
+document.getElementById("min-appointments").addEventListener("change", loadReports);
+document.querySelector('.nav-tab[data-view="reportes"]').addEventListener("click", loadReports);

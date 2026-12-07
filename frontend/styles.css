@@ -1,4 +1,4 @@
-:root {
+﻿:root {
   --primary: #178578;
   --primary-hover: #126b60;
   --primary-light: #e6f4f1;
@@ -459,3 +459,10 @@ margin: 0;
 gap: 1rem;
 z-index: 100;
 }
+/* Reportes con datos */
+.reports-title { margin-bottom: 1rem; }
+.bar-row { display: grid; grid-template-columns: 180px 1fr; gap: 0.75rem; align-items: center; margin-bottom: 0.6rem; }
+.bar-track { display: flex; align-items: center; gap: 0.5rem; }
+.bar { height: 20px; background: var(--primary); border-radius: 0 4px 4px 0; }
+#report-chart:not(:empty) { margin-bottom: 1.5rem; }
+#min-appointments { width: 70px; padding: 0.35rem; border: 1px solid var(--border); border-radius: 8px; }

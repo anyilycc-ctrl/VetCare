@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -93,33 +93,25 @@
 
   <!-- VISTA 2: REPORTES SQL (Avance 3) -->
   <main id="view-reportes" class="container hidden">
+    <h2 class="reports-title">Reportes de la clínica</h2>
+    <section class="stats-grid">
+      <div class="stat-card"><span class="stat-label">Total de citas</span><strong id="report-total" class="stat-value text-blue">—</strong></div>
+      <div class="stat-card"><span class="stat-label">Mascotas sin citas</span><strong id="report-no-visits" class="stat-value text-red">—</strong></div>
+      <div class="stat-card"><span class="stat-label">Veterinario con más citas</span><strong id="report-top-vet" class="stat-value text-green">—</strong></div>
+    </section>
     <section class="card">
-      <h2>📊 Reportes de la Clínica (Consultas SQL)</h2>
-      <p class="subtitle">
-        Aquí se mostrarán las 4 consultas analíticas (JOIN de 3+ tablas, LEFT JOIN, GROUP BY y HAVING).
-      </p>
-      <div class="reports-grid">
-        <div class="report-card">
-          <h3>1. Agenda detallada (JOIN 3+ tablas)</h3>
-          <p>Citas con mascota, dueño, veterinario y especialidad.</p>
-          <span class="badge badge-programada">Listo en GET /api/appointments</span>
+      <div class="toolbar">
+        <div class="filter-pills">
+          <button class="pill report-pill active" data-report="agenda">Agenda detallada</button>
+          <button class="pill report-pill" data-report="pets_without_appointments">Mascotas sin citas</button>
+          <button class="pill report-pill" data-report="by_veterinarian">Citas por veterinario</button>
+          <button class="pill report-pill" data-report="high_demand">Alta demanda</button>
         </div>
-        <div class="report-card">
-          <h3>2. Mascotas sin citas (LEFT JOIN)</h3>
-          <p>Pacientes registrados que aún no tienen historial de citas.</p>
-          <span class="badge">Pendiente SQL (Avance 3)</span>
-        </div>
-        <div class="report-card">
-          <h3>3. Citas por veterinario (COUNT + GROUP BY)</h3>
-          <p>Total de atenciones realizadas por cada profesional.</p>
-          <span class="badge">Pendiente SQL (Avance 3)</span>
-        </div>
-        <div class="report-card">
-          <h3>4. Veterinarios con alta demanda (HAVING)</h3>
-          <p>Profesionales con más de N citas programadas o completadas.</p>
-          <span class="badge">Pendiente SQL (Avance 3)</span>
-        </div>
+        <label id="demand-filter" class="hidden">Más de <input type="number" id="min-appointments" min="0" step="1" value="10" /> citas</label>
       </div>
+      <p id="report-description" class="subtitle"></p>
+      <div id="report-chart"></div>
+      <div class="table-wrapper"><table id="report-table"></table></div>
     </section>
   </main>
 
