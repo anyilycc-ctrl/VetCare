@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -88,75 +88,6 @@
         </div>
       </section>
 
-      <!-- Panel derecho: Formulario Crear / Editar -->
-      <aside id="form-panel" class="card form-panel">
-        <div class="panel-header">
-          <h2 id="form-title">Nueva Cita</h2>
-          <button type="button" id="btn-reset-form" class="btn-link">Limpiar</button>
-        </div>
-
-        <form id="appointment-form" novalidate>
-          <input type="hidden" id="appointment-id" />
-
-          <div class="form-group">
-            <label for="pet-select">Mascota *</label>
-            <select id="pet-select" required>
-              <option value="">Selecciona una mascota...</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="vet-select">Veterinario *</label>
-            <select id="vet-select" required>
-              <option value="">Selecciona un veterinario...</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="scheduled-at">Fecha y hora *</label>
-            <input type="datetime-local" id="scheduled-at" required />
-          </div>
-
-          <div class="form-group">
-            <label for="reason-input">Motivo de consulta *</label>
-            <input
-              type="text"
-              id="reason-input"
-              maxlength="200"
-              placeholder="Ej. Vacunación anual, control..."
-              required
-            />
-          </div>
-
-          <div class="form-group">
-            <label>Servicios (opcional)</label>
-            <div id="services-list" class="services-list" aria-label="Servicios disponibles">
-              <span class="field-hint">Cargando servicios...</span>
-            </div>
-            <div class="services-total">Total: <span id="services-total">$0</span></div>
-          </div>
-
-          <div class="form-group">
-            <label for="status-select">Estado de la cita</label>
-            <select id="status-select" required disabled>
-              <option value="Programada">Programada</option>
-              <option value="Completada">Completada</option>
-              <option value="Cancelada">Cancelada</option>
-            </select>
-          </div>
-
-          <div class="form-group">
-            <label for="notes-input">Notas clínicas</label>
-            <textarea
-              id="notes-input"
-              rows="3"
-              placeholder="Observaciones adicionales (opcional)..."
-            ></textarea>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-block">Guardar Cita</button>
-        </form>
-      </aside>
     </div>
   </main>
 
@@ -191,6 +122,81 @@
       </div>
     </section>
   </main>
+
+  <div id="form-modal" class="modal hidden">
+  <!-- Ventana emergente: Crear / Editar cita -->
+  <div id="form-panel" class="modal-content form-modal" role="dialog" aria-modal="true" aria-labelledby="form-title">
+    <div class="panel-header">
+      <h2 id="form-title">Nueva Cita</h2>
+      <div class="panel-actions">
+        <button type="button" id="btn-reset-form" class="btn-link">Limpiar</button>
+        <button type="button" id="form-close" class="alert-close" aria-label="Cerrar">&times;</button>
+      </div>
+    </div>
+
+    <form id="appointment-form" novalidate>
+      <input type="hidden" id="appointment-id" />
+
+      <div class="form-group">
+        <label for="pet-select">Mascota *</label>
+        <select id="pet-select" required>
+          <option value="">Selecciona una mascota...</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="vet-select">Veterinario *</label>
+        <select id="vet-select" required>
+          <option value="">Selecciona un veterinario...</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="scheduled-at">Fecha y hora *</label>
+        <input type="datetime-local" id="scheduled-at" required />
+      </div>
+
+      <div class="form-group">
+        <label for="reason-input">Motivo de consulta *</label>
+        <input
+          type="text"
+          id="reason-input"
+          maxlength="200"
+          placeholder="Ej. Vacunación anual, control..."
+          required
+        />
+      </div>
+
+      <div class="form-group">
+        <label>Servicios (opcional)</label>
+        <div id="services-list" class="services-list" aria-label="Servicios disponibles">
+          <span class="field-hint">Cargando servicios...</span>
+        </div>
+        <div class="services-total">Total: <span id="services-total">$0</span></div>
+      </div>
+
+      <div class="form-group">
+        <label for="status-select">Estado de la cita</label>
+        <select id="status-select" required disabled>
+          <option value="Programada">Programada</option>
+          <option value="Completada">Completada</option>
+          <option value="Cancelada">Cancelada</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label for="notes-input">Notas clínicas</label>
+        <textarea
+          id="notes-input"
+          rows="3"
+          placeholder="Observaciones adicionales (opcional)..."
+        ></textarea>
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-block">Guardar Cita</button>
+    </form>
+  </div>
+  </div>
 
   <!-- Modal de Detalle (GET /api/appointments/{id}) -->
   <div id="detail-modal" class="modal hidden">

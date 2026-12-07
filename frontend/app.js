@@ -353,10 +353,23 @@ document.getElementById("detail-close").addEventListener("click", function () {
   document.getElementById("detail-modal").classList.add("hidden");
 });
 
+function openFormModal() {
+  document.getElementById("form-modal").classList.remove("hidden");
+  document.getElementById("form-panel").scrollTop = 0;
+}
+
+function closeFormModal() {
+  document.getElementById("form-modal").classList.add("hidden");
+  resetForm();
+}
+
+document.getElementById("form-close").addEventListener("click", closeFormModal);
+
 function startEdit(id) {
   const appt = allAppointments.find(function (a) { return a.id === id; });
   if (!appt) return;
 
+  resetForm();
   document.getElementById("form-title").textContent = "Editar Cita #" + appt.id;
   document.getElementById("appointment-id").value = appt.id;
   document.getElementById("pet-select").value = appt.pet_id;
@@ -371,7 +384,7 @@ function startEdit(id) {
     document.getElementById("scheduled-at").value = appt.scheduled_at.slice(0, 16);
   }
   document.getElementById("scheduled-at").min = "";
-  document.getElementById("form-panel").scrollIntoView({ behavior: "smooth" });
+  openFormModal();
 }
 
 function resetForm() {
@@ -400,6 +413,7 @@ setScheduledAtMinimum();
 document.getElementById("btn-reset-form").addEventListener("click", resetForm);
 document.getElementById("btn-nueva-cita").addEventListener("click", function () {
   resetForm();
+  openFormModal();
   document.getElementById("pet-select").focus();
 });
 
@@ -461,7 +475,7 @@ if (!id) {
     button.classList.toggle("active", button.dataset.status === "");
   });
 }
-resetForm();
+closeFormModal();
 loadAppointments();
 } catch (err) {
 showAlert(err.message, "error");

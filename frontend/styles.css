@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --primary: #178578;
   --primary-hover: #126b60;
   --primary-light: #e6f4f1;
@@ -184,7 +184,7 @@ font-size: 1.85rem;
 .text-red { color: var(--red-text); }
 .workspace {
 display: grid;
-grid-template-columns: 1fr 340px;
+grid-template-columns: 1fr;
 gap: 1.5rem;
 align-items: start;
 }
@@ -437,8 +437,25 @@ justify-content: flex-end;
 gap: 0.6rem;
 margin-top: 1.2rem;
 }
-@media (max-width: 960px) {
-.workspace {
-grid-template-columns: 1fr;
+/* Ventana emergente de la cita */
+.form-modal {
+max-height: 90vh;
+overflow-y: auto;
 }
+.panel-actions {
+display: flex;
+align-items: center;
+gap: 0.75rem;
+}
+/* Las alertas se ven por encima de la ventana emergente */
+.alert {
+position: fixed;
+top: 1rem;
+left: 50%;
+transform: translateX(-50%);
+width: calc(100% - 2rem);
+max-width: 600px;
+margin: 0;
+gap: 1rem;
+z-index: 100;
 }
