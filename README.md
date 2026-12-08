@@ -8,7 +8,7 @@ Proyecto final de Bases de Datos I (BDI-GB), **grupo 2**.
 
 > Está en el plan gratis de Render: si nadie lo visita en 15 minutos se apaga, y la primera visita tarda cerca de un minuto en cargar.
 
-VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas): una API REST en FastAPI que consulta PostgreSQL (Neon) con **SQL escrito a mano y parametrizado, sin ORM**, y una página web que muestra el listado de citas con sus datos relacionados (mascota, dueño, veterinario y especialidad).
+VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas): una API REST en FastAPI que consulta PostgreSQL (Neon) con **SQL escrito a mano y parametrizado, sin ORM**, y una página web para listar, buscar, crear, editar, eliminar y cambiar el estado de las citas, con sus servicios asociados y una sección de cuatro reportes.
 
 ## Integrantes
 
@@ -41,9 +41,9 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 
 1. **Aplicación FastAPI** (`app/main.py`): crea la app, configura CORS, registra los routers, maneja errores de conexión y sirve el frontend.
 2. **Conexión a PostgreSQL** (`app/database.py`): abre conexiones con el usuario de mínimo privilegio `vetcare_app` y las entrega a cada ruta como dependencia (`Depends(get_db)`).
-3. **Esquemas** (`app/schemas.py`): definen la forma de las respuestas y los estados válidos de una cita.
-4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL. Hoy: `appointments.py`.
-5. **Frontend** (`frontend/`): tabla de citas, contadores por estado, filtros y búsqueda.
+3. **Esquemas** (`app/schemas.py`): definen y validan los datos que entran (crear y editar citas) y la forma de las respuestas.
+4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
+5. **Frontend** (`frontend/`): tabla de citas con contadores, filtros y búsqueda; formulario de crear/editar en ventana emergente; detalle, confirmación de borrado y pestaña de reportes.
 
 ## Estructura del proyecto
 
@@ -55,10 +55,12 @@ VetCare/
 │   ├── __init__.py
 │   ├── main.py              # Punto de entrada: app FastAPI, CORS, routers, /api, /api/health
 │   ├── database.py          # Conexión a PostgreSQL (psycopg) y dependencia get_db
-│   ├── schemas.py           # Esquemas Pydantic (respuestas y estados válidos)
+│   ├── schemas.py           # Esquemas Pydantic (entradas, respuestas y estados válidos)
 │   └── routers/
 │       ├── __init__.py
-│       └── appointments.py  # Rutas /api/appointments con su SQL parametrizado
+│       ├── appointments.py  # CRUD de /api/appointments con su SQL parametrizado
+│       ├── catalog.py       # /api/pets, /api/veterinarians y /api/services (solo lectura)
+│       └── reports.py       # /api/reports: los cuatro reportes
 ├── frontend/                # Página web (index.html, app.js, styles.css)
 ├── content/
 │   ├── scripts/             # Scripts SQL del docente (roles, esquema, datos, permisos)
@@ -186,11 +188,14 @@ Como el servicio se creó desde la URL pública (sin la app de Render en GitHub)
 | GET | `/api` | (ninguno: confirma que la API está encendida) | Listo |
 | GET | `/api/health` | `SELECT 1` (verifica la conexión con la base) | Listo |
 | GET | `/api/appointments` | `SELECT ... JOIN` (filtro opcional `?status=`) | Listo |
-| GET | `/api/appointments/{id}` | `SELECT ... WHERE id = %s` | Pendiente |
-| POST | `/api/appointments` | `INSERT ... VALUES (%s, ...)` | Pendiente |
-| PUT | `/api/appointments/{id}` | `UPDATE ... WHERE id = %s` | Pendiente |
-| DELETE | `/api/appointments/{id}` | `DELETE ... WHERE id = %s` | Pendiente |
-| PATCH | `/api/appointments/{id}/status` | `UPDATE ... SET status = %s` | Pendiente |
+| GET | `/api/appointments/{id}` | `SELECT ... JOIN ... WHERE T1.id = %s` | Listo |
+| POST | `/api/appointments` | `INSERT ... VALUES (%s, ...) RETURNING id` | Listo |
+| PATCH | `/api/appointments/{id}` | `UPDATE ... SET ... WHERE T1.id = %s` (edita la cita o solo su estado) | Listo |
+| DELETE | `/api/appointments/{id}` | `DELETE` de sus servicios y luego `DELETE ... WHERE id = %s RETURNING id` | Listo |
+| GET | `/api/pets` | `SELECT ... JOIN clients` (mascotas activas) | Listo |
+| GET | `/api/veterinarians` | `SELECT ... JOIN specialties` (veterinarios activos) | Listo |
+| GET | `/api/services` | `SELECT ...` (servicios activos con su precio) | Listo |
+| GET | `/api/reports` | Los cuatro reportes (parámetro opcional `?min_appointments=`, por defecto 10) | Listo |
 
 ### GET /api
 
@@ -217,6 +222,8 @@ Lista las citas, de la más reciente a la más antigua, con nombres legibles en 
 [
   {
     "id": 148,
+    "pet_id": 81,
+    "veterinarian_id": 9,
     "scheduled_at": "2026-10-09T10:00:00",
     "reason": "Control general",
     "status": "Cancelada",
@@ -224,16 +231,17 @@ Lista las citas, de la más reciente a la más antigua, con nombres legibles en 
     "pet_name": "Bolita",
     "owner_name": "Valentina Salazar Ramírez",
     "veterinarian_name": "Luis Ospina Ruiz",
-    "specialty_name": "Animales exóticos"
+    "specialty_name": "Animales exóticos",
+    "services": []
   }
 ]
 ```
 
-**SQL que ejecuta** (en `app/routers/appointments.py`):
+**SQL que ejecuta** (en `app/routers/appointments.py`; se omite la subconsulta que arma la lista `services` con `json_agg`):
 
 ```sql
 SELECT
-    T1.id, T1.scheduled_at, T1.reason, T1.status, T1.notes,
+    T1.id, T1.pet_id, T1.veterinarian_id, T1.scheduled_at, T1.reason, T1.status, T1.notes,
     T2.name AS pet_name,
     CONCAT(T3.first_name, ' ', T3.last_name) AS owner_name,
     CONCAT(T4.first_name, ' ', T4.last_name) AS veterinarian_name,
@@ -249,12 +257,65 @@ ORDER BY T1.scheduled_at DESC, T1.id DESC;
 
 Se usa `INNER JOIN` porque `pet_id` y `veterinarian_id` son `NOT NULL`: toda cita tiene mascota y veterinario.
 
+### GET /api/appointments/{id}
+
+Devuelve una sola cita con el mismo formato del listado. Si no existe, responde 404.
+
+### POST /api/appointments
+
+Crea la cita y sus servicios en la misma transacción. Responde **201** con la cita creada.
+
+```json
+{
+  "pet_id": 81,
+  "veterinarian_id": 9,
+  "scheduled_at": "2027-03-15T10:00:00",
+  "reason": "Control general",
+  "notes": null,
+  "services": [{ "service_id": 1, "quantity": 1 }]
+}
+```
+
+- `scheduled_at` debe ser una fecha futura, en hora de Colombia.
+- `reason` es obligatorio: máximo 200 caracteres y no puede ser solo espacios.
+- Toda cita nueva queda como `Programada`.
+- `notes` y `services` son opcionales. El precio de cada servicio se copia del catálogo en ese momento.
+
+### PATCH /api/appointments/{id}
+
+Modifica solo los campos enviados. También resuelve el **reto particular**, cambiar el estado:
+
+```json
+{ "status": "Completada" }
+```
+
+Si se envía `services`, la lista reemplaza a la actual (`[]` los quita todos); los servicios que ya estaban conservan su precio guardado.
+
+### DELETE /api/appointments/{id}
+
+Elimina primero los servicios asociados (`appointment_services`) y luego la cita, en la misma transacción. Responde **204** sin contenido, o 404 si no existe.
+
 ### Errores manejados
 
 | Código | Cuándo ocurre | Respuesta |
 |--------|---------------|-----------|
-| 422 | `status` no es `Programada`, `Completada` ni `Cancelada` | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
-| 503 | La base de datos no responde o las credenciales son incorrectas | `{"detail": "No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos."}` (el detalle técnico solo queda en el log del servidor) |
+| 400 | La mascota, el veterinario o el servicio no existe (llave foránea) | `La mascota, el veterinario o el servicio indicado no existe` |
+| 400 | El servicio no existe o está inactivo | `El servicio {id} no existe o no está activo` |
+| 400 | PATCH sin campos, o con un campo obligatorio en `null` | Mensaje que indica el problema |
+| 404 | No existe una cita con ese id | `Cita no encontrada` |
+| 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1 o campo obligatorio ausente | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
+| 503 | La base de datos no responde o las credenciales son incorrectas | `No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos.` (el detalle técnico solo queda en el log del servidor) |
+
+## Reportes
+
+Cada reporte responde una pregunta de negocio. El SQL está en `app/routers/reports.py`.
+
+| # | Pregunta de negocio | Reporte | Técnica SQL |
+|---|---------------------|---------|-------------|
+| 1 | ¿Qué citas tiene la clínica, de qué mascota y dueño son y quién las atiende? | Agenda detallada (50 con fecha más reciente) | `INNER JOIN` de 5 tablas |
+| 2 | ¿Qué mascotas activas nunca han tenido una cita, para contactar a sus dueños? | Mascotas sin citas | `LEFT JOIN` + `IS NULL` |
+| 3 | ¿Cuántas citas tiene cada veterinario, incluso los que no tienen ninguna? | Citas por veterinario | `LEFT JOIN` + `COUNT` + `GROUP BY` |
+| 4 | ¿Qué veterinarios superan N citas programadas o completadas? | Alta demanda | `GROUP BY` + `HAVING COUNT(...) > %s` |
 
 ## Modelo de datos
 
@@ -273,7 +334,9 @@ Se usa `INNER JOIN` porque `pet_id` y `veterinarian_id` son `NOT NULL`: toda cit
 | notes | TEXT | Notas clínicas (opcional) |
 | created_at | TIMESTAMP | Fecha de registro (por defecto `NOW()`) |
 
-Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 completadas y 18 canceladas).
+Los servicios de cada cita se guardan en la tabla intermedia `appointment_services` (`appointment_id`, `service_id`, `quantity`, `unit_price`).
+
+Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 completadas y 18 canceladas). Las capturas muestran más porque incluyen citas creadas al probar el CRUD.
 
 ## Flujo de datos
 
@@ -289,20 +352,44 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 6. Al terminar la petición la conexión se cierra.
 7. La página pinta la tabla y los contadores por estado.
 
+### Crear, editar o eliminar una cita
+
+1. El formulario se llena con `/api/pets`, `/api/veterinarians` y `/api/services`.
+2. La página valida los campos obligatorios y envía `POST`, `PATCH` o `DELETE`.
+3. FastAPI valida los datos con Pydantic y el router ejecuta el SQL parametrizado.
+4. Si todo sale bien se confirma la transacción (commit); si algo falla, se revierte completa (rollback).
+5. La página muestra el mensaje de éxito o de error y recarga el listado.
+
 ## Capturas de pantalla
 
 ### Listado de citas (página web)
-Contadores por estado, filtros, búsqueda y la tabla con mascota, dueño, veterinario y especialidad obtenidos por JOIN.
+Contadores por estado, filtros, búsqueda, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
 
 ![Listado de citas](docs/capturas/01_listado_citas.png)
 
+### Formulario de cita (crear y editar)
+
+![Formulario de cita](docs/capturas/08_formulario_cita.png)
+
+### Detalle de una cita con sus servicios
+
+![Detalle de cita](docs/capturas/09_detalle_cita.png)
+
+### Reporte: citas por veterinario (`COUNT` + `GROUP BY`)
+
+![Citas por veterinario](docs/capturas/10_reporte_por_veterinario.png)
+
+### Reporte: alta demanda (`HAVING`)
+
+![Alta demanda](docs/capturas/11_reporte_alta_demanda.png)
+
 ### Documentación interactiva (Swagger, `/docs`)
-Endpoints agrupados por módulo (`Citas (appointments)` y `General`) y los esquemas de respuesta.
+Endpoints agrupados por módulo (citas, catálogos, reportes y general) y los esquemas de datos.
 
 ![Swagger](docs/capturas/02_swagger_docs.png)
 
 ### Documentación alternativa (ReDoc, `/redoc`)
-Muestra la explicación de cada JOIN, el parámetro `status` y un ejemplo de respuesta.
+Captura del Avance 1: muestra la explicación de cada JOIN, el parámetro `status` y un ejemplo de respuesta.
 
 ![ReDoc](docs/capturas/03_redoc.png)
 
@@ -328,8 +415,8 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 ## Seguridad
 
 - **Mínimo privilegio:** la aplicación se conecta con `vetcare_app` (solo SELECT, INSERT, UPDATE y DELETE; sin CREATE, ALTER, DROP ni TRUNCATE), nunca con `vetcare_admin`.
-- **SQL parametrizado:** todas las consultas usan `%s`; ningún valor del usuario se concatena al texto del SQL, lo que evita la inyección SQL.
-- **Validación de entrada:** los estados permitidos se validan con Pydantic antes de ejecutar cualquier consulta.
+- **SQL parametrizado:** todos los valores del usuario se pasan con `%s`; ningún valor del usuario se concatena al texto del SQL, lo que evita la inyección SQL.
+- **Validación de entrada:** los estados, ids, cantidades y la fecha de las citas nuevas se validan con Pydantic antes de ejecutar cualquier consulta.
 - **Credenciales fuera del código:** viven en `.env` (local) o en las variables de entorno de Render. `.env` está en `.gitignore` y `.env.example` solo tiene valores de ejemplo.
 - **Conexión cifrada:** `sslmode=require` en la cadena de Neon.
 - **Errores sin filtrar detalles:** si falla la conexión, el cliente recibe un mensaje genérico (503) y el detalle técnico queda solo en el log.
@@ -358,6 +445,12 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 ### `ModuleNotFoundError: No module named 'app'`
 - Ejecuta `uvicorn` desde la raíz del proyecto, no desde la carpeta `app/`.
 
+## Pendientes
+
+- [ ] Crear la carpeta `sql/` con los scripts y `sql/reportes.sql`.
+- [ ] Actualizar los diagramas de arquitectura y de flujo: todavía muestran Node.js + Express y la tabla `pets`.
+- [ ] Publicar la versión actual en Render.
+
 ## Historial del proyecto
 
 | Fecha | Avance |
@@ -371,3 +464,7 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 | 2026-12-04 | **Avance 1** presentado: base de datos en Neon y primer listado |
 | 2026-12-04 | Correcciones del docente: API reorganizada como el proyecto de referencia (`app/`, `routers/`, `schemas.py`), `/api/health`, manejo de errores 503, variables de entorno documentadas y capturas en este README |
 | 2026-12-04 | `render.yaml` y versiones fijas en `requirements.txt`; servicio desplegado desde cero en Render (<https://vetcare-iio3.onrender.com>); limpieza y validación de `DATABASE_URL` |
+| 2026-12-05 | CRUD completo de citas (GET por id, POST, PATCH y DELETE), servicios por cita y catálogos para el formulario (PR #2) |
+| 2026-12-07 | Endpoint y página de reportes; formulario de cita en ventana emergente |
+| 2026-12-08 | README actualizado: endpoints, preguntas de negocio, capturas y pendientes |
+| 2026-12-08 | Correcciones: borrado de citas con servicios, validación del motivo, hora de Colombia y mensajes de error legibles |
