@@ -321,11 +321,20 @@ def delete_appointment(
     appointment_id: int = Path(..., gt=0, description="ID de la cita"),
     db_connection=Depends(get_db),
 ):
-    """Elimina una cita por ID; responde 404 si no se encontró."""
+    """Elimina una cita y sus servicios asociados; responde 404 si no existe.
+
+    Primero se borran las filas de `appointment_services`, porque su llave
+    foránea impide borrar una cita que todavía tiene servicios. Los dos DELETE
+    van en la misma transacción: se aplican ambos o ninguno.
+    """
+    delete_services_sql_query = (
+        "DELETE FROM vetcare.appointment_services WHERE appointment_id = %s;"
+    )
     delete_sql_query = "DELETE FROM vetcare.appointments WHERE id = %s RETURNING id;"
     delete_params = [appointment_id]
 
     with db_connection.cursor() as db_cursor:
+        db_cursor.execute(delete_services_sql_query, delete_params)
         db_cursor.execute(delete_sql_query, delete_params)
         deleted_row = db_cursor.fetchone()
 

@@ -6,15 +6,25 @@ de /docs. No son tablas (no hay ORM): las tablas viven en
 content/scripts/01_schema.sql.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from typing import List, Literal, Optional
+from typing import Annotated, List, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator
 
 # Estados permitidos: son los mismos del CHECK de la tabla appointments.
 # Si llega otro valor, FastAPI responde 422 sin ejecutar ninguna consulta.
 AppointmentStatus = Literal["Programada", "Completada", "Cancelada"]
+
+# Motivo de la cita: sin espacios sobrantes, no vacío y máximo 200 caracteres
+# (el límite de la columna reason, VARCHAR(200)).
+AppointmentReason = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)
+]
+
+# Las citas se guardan en hora de Colombia (UTC-5, sin horario de verano).
+# El servidor de Render puede estar en otra zona, así que no se usa su hora local.
+CLINIC_TIMEZONE = timezone(timedelta(hours=-5))
 
 
 class AppointmentServiceInput(BaseModel):
@@ -98,7 +108,7 @@ class AppointmentCreate(BaseModel):
     pet_id: int = Field(..., gt=0, description="ID de la mascota")
     veterinarian_id: int = Field(..., gt=0, description="ID del veterinario")
     scheduled_at: datetime = Field(..., description="Fecha y hora futura de la cita")
-    reason: str = Field(..., min_length=1, description="Motivo de la consulta")
+    reason: AppointmentReason = Field(..., description="Motivo de la consulta")
     status: Literal["Programada"] = Field(
         default="Programada",
         description="Una cita nueva siempre se crea como Programada",
@@ -123,13 +133,10 @@ class AppointmentCreate(BaseModel):
     @field_validator("scheduled_at")
     @classmethod
     def scheduled_at_must_be_in_the_future(cls, value: datetime) -> datetime:
-        """Compara fechas con zona horaria compatible y rechaza citas pasadas."""
-        if value.tzinfo is not None:
-            now = datetime.now(value.tzinfo)
-        else:
-            now = datetime.now()
+        """Rechaza citas pasadas; una fecha sin zona se toma como hora de Colombia."""
+        scheduled_at = value if value.tzinfo else value.replace(tzinfo=CLINIC_TIMEZONE)
 
-        if value <= now:
+        if scheduled_at <= datetime.now(CLINIC_TIMEZONE):
             raise ValueError("La fecha y hora de la cita debe ser futura")
 
         return value
@@ -145,7 +152,7 @@ class AppointmentUpdate(BaseModel):
     pet_id: Optional[int] = Field(default=None, gt=0)
     veterinarian_id: Optional[int] = Field(default=None, gt=0)
     scheduled_at: Optional[datetime] = None
-    reason: Optional[str] = Field(default=None, min_length=1)
+    reason: Optional[AppointmentReason] = None
     status: Optional[AppointmentStatus] = None
     notes: Optional[str] = None
     services: Optional[List[AppointmentServiceInput]] = None

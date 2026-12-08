@@ -23,6 +23,36 @@ function showAlert(message, type) {
   alertBox.classList.remove("hidden");
 }
 
+const FIELD_LABELS = {
+  pet_id: "Mascota",
+  veterinarian_id: "Veterinario",
+  scheduled_at: "Fecha y hora",
+  reason: "Motivo",
+  status: "Estado",
+  notes: "Notas",
+  services: "Servicios",
+  service_id: "Servicio",
+  quantity: "Cantidad"
+};
+
+// La API responde "detail" como texto (400, 404, 503) o como una lista de
+// errores de validación (422). Devuelve siempre un mensaje legible.
+function getErrorMessage(errData, fallback) {
+  const detail = errData.detail;
+  if (!Array.isArray(detail)) return detail || fallback;
+
+  return detail.map(function (error) {
+    const field = error.loc[error.loc.length - 1];
+    const label = FIELD_LABELS[field] || field;
+    const ctx = error.ctx || {};
+    if (error.type === "value_error") return error.msg.replace("Value error, ", "") + ".";
+    if (error.type === "missing" || error.type === "string_too_short") return label + ": es obligatorio.";
+    if (error.type === "string_too_long") return label + ": máximo " + ctx.max_length + " caracteres.";
+    if (error.type === "greater_than") return label + ": debe ser mayor que " + ctx.gt + ".";
+    return label + ": el valor no es válido.";
+  }).join(" ");
+}
+
 document.getElementById("alert-close").addEventListener("click", function () {
   alertBox.classList.add("hidden");
 });
@@ -291,7 +321,7 @@ async function handleStatusChange(id, newStatus, statusSelect) {
 
     if (!res.ok) {
       const errData = await res.json().catch(function () { return {}; });
-      throw new Error(errData.detail || "No se pudo actualizar el estado (HTTP " + res.status + ").");
+      throw new Error(getErrorMessage(errData, "No se pudo actualizar el estado (HTTP " + res.status + ")."));
     }
 
     showAlert("Estado de la cita #" + id + " actualizado a " + newStatus + ".", "success");
@@ -465,7 +495,7 @@ body: JSON.stringify(payload)
 });
 if (!res.ok) {
 const errData = await res.json().catch(function () { return {}; });
-throw new Error(errData.detail || "Error al guardar (HTTP " + res.status + "). Verifica que " + method + " esté implementado en el backend.");
+throw new Error(getErrorMessage(errData, "No se pudo guardar la cita (HTTP " + res.status + ")."));
 }
 showAlert(id ? "Cita #" + id + " actualizada correctamente." : "Cita creada exitosamente.", "success");
 if (!id) {
@@ -501,7 +531,7 @@ method: "DELETE"
 });
 if (!res.ok) {
 const errData = await res.json().catch(function () { return {}; });
-throw new Error(errData.detail || "No se pudo eliminar (HTTP " + res.status + "). Verifica DELETE en el backend.");
+throw new Error(getErrorMessage(errData, "No se pudo eliminar la cita (HTTP " + res.status + ")."));
 }
 showAlert("Cita #" + id + " eliminada correctamente.", "success");
 loadAppointments();
