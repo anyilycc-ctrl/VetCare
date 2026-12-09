@@ -145,9 +145,9 @@ La aplicación queda disponible en:
 
 ## Despliegue en Render
 
-El servicio está publicado en <https://vetcare-iio3.onrender.com> (servicio `vetcare`, plan Free, creado con el Blueprint desde la URL pública del repositorio).
+El servicio está publicado en <https://vetcare-iio3.onrender.com> (servicio `vetcare`, plan Free, creado con el Blueprint desde la URL pública del repositorio). La versión publicada es la del Avance 2 (CRUD, reportes y correcciones del 8 de diciembre), desplegada el 2026-12-08.
 
-![Servicio en Render](docs/capturas/07_render_live.jpg)
+![Servicio en Render](docs/capturas/07_render_live.png)
 
 ### Opción A: Blueprint (recomendada)
 
@@ -408,9 +408,9 @@ La API responde 422 e indica los valores permitidos.
 ![Health check](docs/capturas/06_health.png)
 
 ### Servicio desplegado en Render
-Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la URL pública.
+Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la URL pública. Abajo se ve el historial de despliegues: el del Avance 2 se hizo con **Manual Deploy** y tardó 58.5 s.
 
-![Render Live](docs/capturas/07_render_live.jpg)
+![Render Live](docs/capturas/07_render_live.png)
 
 ## Seguridad
 
@@ -449,7 +449,6 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 
 - [ ] Crear la carpeta `sql/` con los scripts y `sql/reportes.sql`.
 - [ ] Actualizar los diagramas de arquitectura y de flujo: todavía muestran Node.js + Express y la tabla `pets`.
-- [ ] Publicar la versión actual en Render.
 
 ## Historial del proyecto
 
@@ -468,3 +467,4 @@ Estado **Live**, plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la
 | 2026-12-07 | Endpoint y página de reportes; formulario de cita en ventana emergente |
 | 2026-12-08 | README actualizado: endpoints, preguntas de negocio, capturas y pendientes |
 | 2026-12-08 | Correcciones: borrado de citas con servicios, validación del motivo, hora de Colombia y mensajes de error legibles |
+| 2026-12-08 | Versión del Avance 2 desplegada en Render |
