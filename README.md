@@ -375,6 +375,16 @@ Contadores por estado, filtros, búsqueda, cambio de estado desde la tabla y acc
 
 ![Detalle de cita](docs/capturas/09_detalle_cita.png)
 
+### Error de validación con mensaje legible
+Si llega un motivo de más de 200 caracteres (aquí se quitó el límite del navegador para simular que alguien se lo salta), la API responde 422 y la página lo traduce a un texto claro en lugar de `[object Object]`.
+
+![Error legible](docs/capturas/12_error_motivo_legible.png)
+
+### Eliminar una cita que tiene servicios
+La cita de prueba #195 tenía un servicio asociado. La API borra primero sus filas de `appointment_services` y luego la cita, en la misma transacción.
+
+![Cita eliminada](docs/capturas/13_borrar_cita_con_servicios.png)
+
 ### Reporte: citas por veterinario (`COUNT` + `GROUP BY`)
 
 ![Citas por veterinario](docs/capturas/10_reporte_por_veterinario.png)
