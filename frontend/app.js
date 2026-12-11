@@ -338,9 +338,8 @@ function filterAppointments() {
 
 function renderTable() {
   const matching = filterAppointments();
-  updateCounters(matching); // Actualiza las píldoras con los datos filtrados
+  updateCounters(matching);
 
-  // Ordenamiento estrictamente cronológico ascendente
   matching.sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
 
   const paginationContainer = document.getElementById("appointments-pagination");
@@ -359,7 +358,6 @@ function renderTable() {
   const firstIndex = (appointmentsPage - 1) * APPOINTMENTS_PER_PAGE;
   const pageData = matching.slice(firstIndex, firstIndex + APPOINTMENTS_PER_PAGE);
 
-  // Renderizado directo sin agrupaciones de fecha
   pageData.forEach(a => {
     appendAppointmentRow(a);
   });
@@ -370,15 +368,10 @@ function renderTable() {
   });
 }
 
-  
-
 function appendAppointmentRow(a) {
   const row = addElement(appointmentsTableBody, "tr");
   
-  // Ahora muestra Fecha y Hora completa en la primera columna
-    addElement(row, "td", formatDateTime(a.scheduled_at), "time-cell");
-  dateCell.style.fontWeight = "normal"; 
-  dateCell.style.color = "var(--text)";
+  addElement(row, "td", formatDateTime(a.scheduled_at), "time-cell");
 
   const petCell = addElement(row, "td");
   addElement(petCell, "strong", a.pet_name);
@@ -411,6 +404,7 @@ function appendAppointmentRow(a) {
   btnDelete.title = "Eliminar cita";
   btnDelete.addEventListener("click", () => askDelete(a.id, a.pet_name));
 }
+
 
 /* ---------- CRUD y Modales ---------- */
 async function handleStatusChange(id, newStatus, selectElement) {

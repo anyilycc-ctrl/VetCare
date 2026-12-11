@@ -300,3 +300,32 @@ tbody tr:hover { background: #f8fafc; }
   .detail-footer button { width: 100%; }
   .footer-actions { width: 100%; }
 }
+.summary-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.summary-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow);
+}
+.summary-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 0.2rem;
+}
+.summary-value {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.text-blue { color: var(--blue-text); }
+.text-green { color: var(--green-text); }
+.text-red { color: var(--red-text); }
