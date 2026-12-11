@@ -135,10 +135,53 @@ function renderPagination(container, currentPage, totalItems, pageSize, onPageCh
   nextButton.addEventListener("click", () => onPageChange(currentPage + 1));
 }
 
+const FIELD_LABELS = {
+  pet_id: "Mascota",
+  veterinarian_id: "Veterinario",
+  scheduled_at: "Fecha y hora",
+  reason: "Motivo",
+  status: "Estado",
+  notes: "Notas",
+  services: "Servicios",
+  service_id: "Servicio",
+  quantity: "Cantidad"
+};
+
+// La API responde "detail" como texto (400, 404, 503) o como una lista de
+// errores de validación (422). Devuelve siempre un mensaje legible en español.
 function getErrorMessage(errorData, fallback) {
   const detail = errorData.detail;
   if (!Array.isArray(detail)) return detail || fallback;
-  return detail.map(err => `${err.loc[err.loc.length - 1]}: ${err.msg}`).join(" ");
+  return detail.map(err => {
+    const field = err.loc[err.loc.length - 1];
+    const label = FIELD_LABELS[field] || field;
+    const ctx = err.ctx || {};
+    if (err.type === "value_error") return err.msg.replace("Value error, ", "") + ".";
+    if (err.type === "missing" || err.type === "string_too_short") return `${label}: es obligatorio.`;
+    if (err.type === "string_too_long") return `${label}: máximo ${ctx.max_length} caracteres.`;
+    if (err.type === "greater_than") return `${label}: debe ser mayor que ${ctx.gt}.`;
+    return `${label}: el valor no es válido.`;
+  }).join(" ");
+}
+
+// Idempotencia: cada cita nueva lleva una llave (Idempotency-Key). Si el mismo
+// envío se repite (doble clic, conexión lenta, reintento), se manda la MISMA
+// llave y la API crea la cita una sola vez. Si cambian los datos, llave nueva.
+let pendingCreation = null;
+
+function createIdempotencyKey() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  // Respaldo para navegadores sin randomUUID (páginas sin https).
+  return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, digit =>
+    (digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (digit / 4)))).toString(16)
+  );
+}
+
+function getIdempotencyKey(requestBody) {
+  if (!pendingCreation || pendingCreation.body !== requestBody) {
+    pendingCreation = { key: createIdempotencyKey(), body: requestBody };
+  }
+  return pendingCreation.key;
 }
 
 /* ---------- Citas: Carga y Filtros ---------- */
@@ -382,7 +425,12 @@ function appendAppointmentRow(a) {
 }
 
 /* Eventos de búsqueda y píldoras */
-searchInput.addEventListener("input", () => { appointmentsPage = 1; renderTable(); });
+searchInput.addEventListener("input", () => {
+  appointmentsPage = 1;
+  // Espera a que se deje de escribir 300 ms para no consultar la base en cada tecla.
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadSearchResults, 300);
+});
 document.querySelectorAll(".pill").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
@@ -495,6 +543,7 @@ function startEdit(id) {
 }
 
 function resetForm() {
+  pendingCreation = null;
   document.getElementById("form-title").textContent = "Nueva Cita";
   document.getElementById("appointment-form").reset();
   document.getElementById("appointment-id").value = "";
@@ -643,12 +692,13 @@ document.getElementById("appointment-form").addEventListener("submit", async (e)
   try {
     const url = id ? `${API_BASE_URL}/appointments/${id}` : `${API_BASE_URL}/appointments`;
     const method = id ? "PATCH" : "POST";
-    const res = await fetch(url, {
-      method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
-    });
-    
+    const body = JSON.stringify(payload);
+    const headers = { "Content-Type": "application/json" };
+    if (!id) headers["Idempotency-Key"] = getIdempotencyKey(body);
+    const res = await fetch(url, { method, headers, body });
+
     if (!res.ok) {
-      const errData = await res.json();
+      const errData = await res.json().catch(() => ({}));
       throw new Error(getErrorMessage(errData, "Error al guardar la cita."));
     }
 
@@ -657,7 +707,11 @@ document.getElementById("appointment-form").addEventListener("submit", async (e)
     loadAppointments();
     if (reportData) loadReports();
   } catch (err) {
-    showAlert(err.message, "error");
+    // fetch lanza TypeError cuando no hay conexión (no llegó ninguna respuesta).
+    const message = err.name === "TypeError"
+      ? "No hubo conexión con el servidor. Vuelve a presionar Guardar sin cambiar los datos: la cita no se duplicará."
+      : err.message;
+    showAlert(message, "error");
   } finally {
     isSavingAppointment = false;
     btn.disabled = false;

@@ -45,7 +45,7 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
 5. **Idempotencia** (`app/idempotency.py`): registra la llave `Idempotency-Key` de cada cita nueva para que un envío repetido no cree otra cita.
 6. **Keep-alive** (`app/keep_alive.py`): en Render, llama a la propia API cada 10 minutos para que el plan gratis no apague el servicio.
-7. **Frontend** (`frontend/`): tabla de citas con contadores, filtros y búsqueda; formulario de crear/editar en ventana emergente; detalle, confirmación de borrado y pestaña de reportes.
+7. **Frontend** (`frontend/`): tabla de citas agrupada por día, con contadores, paginación (6 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas, paginación y exportación a CSV.
 
 ## Estructura del proyecto
 
@@ -66,7 +66,7 @@ VetCare/
 │       ├── catalog.py       # /api/pets, /api/veterinarians y /api/services (solo lectura)
 │       └── reports.py       # /api/reports: los cuatro reportes
 ├── frontend/                # Página web (index.html, app.js, styles.css)
-├── sql/                     # Scripts SQL propios del equipo (04_idempotency.sql)
+├── sql/                     # Scripts SQL del equipo: reportes.sql y 04_idempotency.sql
 ├── content/
 │   ├── scripts/             # Scripts SQL del docente (roles, esquema, datos, permisos)
 │   └── docs/                # Enunciado del proyecto
@@ -206,7 +206,7 @@ En el plan Free, Render apaga el servicio tras 15 minutos sin peticiones y despe
 |--------|------|-----------------|--------|
 | GET | `/api` | (ninguno: confirma que la API está encendida) | Listo |
 | GET | `/api/health` | `SELECT 1` (verifica la conexión con la base) | Listo |
-| GET | `/api/appointments` | `SELECT ... JOIN` (filtro opcional `?status=`) | Listo |
+| GET | `/api/appointments` | `SELECT ... JOIN` (opcionales: `?status=` y `?search=`) | Listo |
 | GET | `/api/appointments/{id}` | `SELECT ... JOIN ... WHERE T1.id = %s` | Listo |
 | POST | `/api/appointments` | `INSERT ... VALUES (%s, ...) RETURNING id` | Listo |
 | PATCH | `/api/appointments/{id}` | `UPDATE ... SET ... WHERE T1.id = %s` (edita la cita o solo su estado) | Listo |
@@ -234,7 +234,9 @@ Si la base no responde, `database` cambia a `"sin conexión"`.
 
 Lista las citas, de la más reciente a la más antigua, con nombres legibles en lugar de ids.
 
-**Query parameter opcional:** `status` = `Programada` | `Completada` | `Cancelada`.
+**Query parameters opcionales:**
+- `status` = `Programada` | `Completada` | `Cancelada`.
+- `search` = texto de hasta 100 caracteres. Busca en mascota, dueño, veterinario y motivo, sin importar mayúsculas ni tildes (`ramirez` encuentra `Ramírez`). Se puede combinar con `status`.
 
 **Response (200):**
 ```json
@@ -275,6 +277,19 @@ ORDER BY T1.scheduled_at DESC, T1.id DESC;
 ```
 
 Se usa `INNER JOIN` porque `pet_id` y `veterinarian_id` son `NOT NULL`: toda cita tiene mascota y veterinario.
+
+**Búsqueda (`?search=`).** La caja de búsqueda de la página llama a la API y el filtro lo hace PostgreSQL. Si llega `search`, se agrega esta condición (con `AND` si también llega `status`):
+
+```sql
+WHERE TRANSLATE(LOWER(CONCAT_WS(' ', T2.name, T3.first_name, T3.last_name,
+                                     T4.first_name, T4.last_name, T1.reason)),
+                'áéíóúüñ', 'aeiouun') LIKE %s ESCAPE '\'
+```
+
+- `CONCAT_WS` junta mascota, dueño, veterinario y motivo en un solo texto; `LOWER` y `TRANSLATE` lo pasan a minúsculas y le quitan las tildes.
+- El texto del usuario se prepara igual en Python (minúsculas, sin tildes) y va como **parámetro** (`%s`) entre comodines: `%ramirez%`. Nunca se concatena al SQL.
+- Si el usuario escribe `%` o `_`, se escapan para que se busquen como texto y no como comodines.
+- La página espera 300 ms después de la última tecla antes de consultar, para no llamar a la base en cada letra.
 
 ### GET /api/appointments/{id}
 
@@ -344,11 +359,12 @@ Elimina primero los servicios asociados (`appointment_services`) y luego la cita
 | 404 | No existe una cita con ese id | `Cita no encontrada` |
 | 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1, campo obligatorio ausente o `Idempotency-Key` que no es un UUID | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
 | 422 | Se reusa una `Idempotency-Key` con datos distintos | `La llave de idempotencia ya se usó con datos distintos` |
+| 422 | `search` de más de 100 caracteres | FastAPI rechaza la petición antes de consultar la base |
 | 503 | La base de datos no responde o las credenciales son incorrectas | `No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos.` (el detalle técnico solo queda en el log del servidor) |
 
 ## Reportes
 
-Cada reporte responde una pregunta de negocio. El SQL está en `app/routers/reports.py`.
+Cada reporte responde una pregunta de negocio. El SQL está en `app/routers/reports.py` y, documentado y listo para ejecutar en el SQL Editor de Neon, en [`sql/reportes.sql`](sql/reportes.sql) (también trae la consulta de búsqueda).
 
 | # | Pregunta de negocio | Reporte | Técnica SQL |
 |---|---------------------|---------|-------------|
@@ -356,6 +372,13 @@ Cada reporte responde una pregunta de negocio. El SQL está en `app/routers/repo
 | 2 | ¿Qué mascotas activas nunca han tenido una cita, para contactar a sus dueños? | Mascotas sin citas | `LEFT JOIN` + `IS NULL` |
 | 3 | ¿Cuántas citas tiene cada veterinario, incluso los que no tienen ninguna? | Citas por veterinario | `LEFT JOIN` + `COUNT` + `GROUP BY` |
 | 4 | ¿Qué veterinarios superan N citas programadas o completadas? | Alta demanda | `GROUP BY` + `HAVING COUNT(...) > %s` |
+
+Puntos clave para explicar cada consulta:
+
+- **Agenda (JOIN):** la cita solo guarda ids; los nombres salen de seguir la cadena cita → mascota → dueño y cita → veterinario → especialidad. Es `INNER JOIN` porque toda cita tiene mascota y veterinario (`NOT NULL`).
+- **Mascotas sin citas (LEFT JOIN):** `LEFT JOIN` conserva todas las mascotas; las que no tienen citas llegan con las columnas de `appointments` en `NULL`, y `WHERE T3.id IS NULL` deja solo esas.
+- **Citas por veterinario (agregación):** `COUNT(T3.id)` y no `COUNT(*)`: con `LEFT JOIN`, un veterinario sin citas tiene una fila con `NULL`; `COUNT(T3.id)` le da 0 y `COUNT(*)` le daría 1.
+- **Alta demanda (HAVING):** `WHERE` filtra filas antes de agrupar (quita las canceladas); `HAVING` filtra grupos después de contar. El mínimo llega como parámetro (`?min_appointments=`, por defecto 10).
 
 ## Modelo de datos
 
@@ -384,13 +407,13 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 
 ### Consulta del listado
 
-1. El usuario abre la página (`/`); `frontend/app.js` llama a `GET /api/appointments`.
-2. FastAPI valida el parámetro `status` (si viene) contra los estados permitidos.
+1. El usuario abre la página (`/`); `frontend/app.js` llama a `GET /api/appointments`. Al escribir en la búsqueda llama a `GET /api/appointments?search=...`.
+2. FastAPI valida `status` (si viene) contra los estados permitidos y que `search` no pase de 100 caracteres.
 3. `get_db` abre una conexión con `vetcare_app`.
 4. El router ejecuta el `SELECT ... JOIN` con el valor como parámetro (`%s`).
 5. Cada fila llega como diccionario y FastAPI la valida con `AppointmentResponse` y la devuelve como JSON.
 6. Al terminar la petición la conexión se cierra.
-7. La página pinta la tabla y los contadores por estado.
+7. La página pinta la tabla (agrupada por día, 6 citas por página) y los contadores por estado. Los filtros de estado, fechas, veterinario, especialidad y mascota se aplican en el navegador sobre esa lista.
 
 ### Crear, editar o eliminar una cita
 
@@ -402,12 +425,25 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 
 ## Capturas de pantalla
 
+Capturas del 2026-12-11 con el diseño actual de la página (salvo donde se indica).
+
 ### Listado de citas (página web)
-Contadores por estado, filtros, búsqueda, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
+Contadores por estado, citas agrupadas por día, paginación, búsqueda, filtros, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
 
 ![Listado de citas](docs/capturas/01_listado_citas.png)
 
+### Búsqueda en SQL (`?search=ramirez`)
+La búsqueda la hace PostgreSQL: `ramirez` encuentra a los dueños `Ramírez` (sin importar la tilde). 10 resultados.
+
+![Búsqueda](docs/capturas/14_busqueda_sql.png)
+
+### Panel de filtros
+Fechas, veterinario, especialidad y mascota. Aquí, solo Medicina general (94 citas).
+
+![Filtros](docs/capturas/15_filtros_avanzados.png)
+
 ### Formulario de cita (crear y editar)
+Mascota, veterinario, fecha (solo futura), motivo, servicios con cantidad y total, estado y notas.
 
 ![Formulario de cita](docs/capturas/08_formulario_cita.png)
 
@@ -416,14 +452,22 @@ Contadores por estado, filtros, búsqueda, cambio de estado desde la tabla y acc
 ![Detalle de cita](docs/capturas/09_detalle_cita.png)
 
 ### Error de validación con mensaje legible
-Si llega un motivo de más de 200 caracteres (aquí se quitó el límite del navegador para simular que alguien se lo salta), la API responde 422 y la página lo traduce a un texto claro en lugar de `[object Object]`.
+Captura del 2026-12-08, con la interfaz anterior. Si llega un motivo de más de 200 caracteres (aquí se quitó el límite del navegador para simular que alguien se lo salta), la API responde 422 y la página lo traduce a un texto claro en lugar de `[object Object]`.
 
 ![Error legible](docs/capturas/12_error_motivo_legible.png)
 
 ### Eliminar una cita que tiene servicios
-La cita de prueba #195 tenía un servicio asociado. La API borra primero sus filas de `appointment_services` y luego la cita, en la misma transacción.
+Captura del 2026-12-08, con la interfaz anterior. La cita de prueba #195 tenía un servicio asociado. La API borra primero sus filas de `appointment_services` y luego la cita, en la misma transacción.
 
 ![Cita eliminada](docs/capturas/13_borrar_cita_con_servicios.png)
+
+### Reporte: agenda detallada (`INNER JOIN` de 5 tablas)
+
+![Agenda detallada](docs/capturas/16_reporte_agenda.png)
+
+### Reporte: mascotas sin citas (`LEFT JOIN` + `IS NULL`)
+
+![Mascotas sin citas](docs/capturas/17_reporte_mascotas_sin_citas.png)
 
 ### Reporte: citas por veterinario (`COUNT` + `GROUP BY`)
 
@@ -497,12 +541,12 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 
 ## Pendientes
 
-- [ ] Agregar a `sql/` el archivo `sql/reportes.sql` con las cuatro consultas de reportes.
-- [ ] Actualizar los diagramas de arquitectura y de flujo: todavía muestran Node.js + Express y la tabla `pets`.
-- [ ] Hacer la búsqueda en SQL: hoy filtra en el navegador.
-- [ ] Que los contadores por estado se actualicen también con los filtros (hoy solo en la vista "Todas").
-- [ ] Permitir editar desde el formulario las citas de mascotas inactivas.
-- [ ] Capturas de los reportes "Agenda detallada" y "Mascotas sin citas".
+- [x] `sql/reportes.sql` con las cuatro consultas de reportes (y la de búsqueda).
+- [x] Diagramas de arquitectura y de flujo con el stack real (FastAPI, Render, tabla `appointments`).
+- [x] Búsqueda en SQL (`GET /api/appointments?search=`).
+- [x] Capturas con el diseño actual, incluidos los reportes "Agenda detallada" y "Mascotas sin citas".
+- [ ] Permitir editar desde el formulario las citas de mascotas inactivas (hoy el formulario solo lista mascotas activas).
+- [ ] Revisar con el equipo las citas de prueba con fechas raras (#186 programada en 2021, #188, #193 y #199).
 
 ## Historial del proyecto
 
@@ -525,3 +569,6 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 | 2026-12-09 | **Avance 2** presentado y aprobado. Observaciones del docente: aplicar el patrón de idempotencia y pulir detalles del frontend |
 | 2026-12-10 | Patrón de idempotencia en `POST /api/appointments` (tabla `idempotency_keys`, botón que se desactiva al guardar) y keep-alive para Render; se borraron 13 citas duplicadas de la presentación |
 | 2026-12-10 | Health check de Render cambiado a `/api` para que Neon pueda suspenderse |
+| 2026-12-10 | Rediseño del frontend: citas agrupadas por día, paginación, panel de filtros, reportes con gráficas y exportación a CSV |
+| 2026-12-10 | Arreglo tras el rediseño: la página no cargaba las citas; se restauraron la llave de idempotencia y los mensajes de error en español |
+| 2026-12-11 | Búsqueda en SQL (`?search=`), `sql/reportes.sql`, diagramas actualizados al stack real, capturas nuevas y versión en el enlace de `styles.css` |
