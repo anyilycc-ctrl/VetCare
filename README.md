@@ -45,7 +45,7 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
 5. **Idempotencia** (`app/idempotency.py`): registra la llave `Idempotency-Key` de cada cita nueva para que un envío repetido no cree otra cita.
 6. **Keep-alive** (`app/keep_alive.py`): en Render, llama a la propia API cada 10 minutos para que el plan gratis no apague el servicio.
-7. **Frontend** (`frontend/`): tabla de citas agrupada por día, con contadores, paginación (10 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas y paginación.
+7. **Frontend** (`frontend/`): tarjetas de resumen (programadas, completadas, canceladas), tabla de citas con columna de fecha, paginación (10 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); en "Todas" la más reciente va primero y al filtrar por estado la más próxima va primero; formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas, paginación y filtros de período (7, 30, 90 días o todo el tiempo), servicio y especialidad.
 
 ## Estructura del proyecto
 
@@ -314,6 +314,7 @@ Crea la cita y sus servicios en la misma transacción. Responde **201** con la c
 - `reason` es obligatorio: máximo 200 caracteres y no puede ser solo espacios.
 - Toda cita nueva queda como `Programada`.
 - `notes` y `services` son opcionales. El precio de cada servicio se copia del catálogo en ese momento.
+- No puede haber dos citas en la misma fecha y hora: si el horario ya está ocupado responde **409** `Ya existe una cita en esa fecha y hora.` (función `ensure_appointment_slot_available` en `app/routers/appointments.py`).
 - Header opcional `Idempotency-Key` (un UUID): si el mismo POST llega varias veces con la misma llave, la cita se crea una sola vez. Ver [Idempotencia](#idempotencia-evitar-citas-duplicadas).
 
 ### Idempotencia: evitar citas duplicadas
@@ -345,6 +346,8 @@ Modifica solo los campos enviados. También resuelve el **reto particular**, cam
 
 Si se envía `services`, la lista reemplaza a la actual (`[]` los quita todos); los servicios que ya estaban conservan su precio guardado.
 
+Si se cambia `scheduled_at`, se revisa que ninguna otra cita ocupe esa fecha y hora (la propia cita no cuenta); si está ocupada responde **409**.
+
 ### DELETE /api/appointments/{id}
 
 Elimina primero los servicios asociados (`appointment_services`) y luego la cita, en la misma transacción. Responde **204** sin contenido, o 404 si no existe.
@@ -357,6 +360,7 @@ Elimina primero los servicios asociados (`appointment_services`) y luego la cita
 | 400 | El servicio no existe o está inactivo | `El servicio {id} no existe o no está activo` |
 | 400 | PATCH sin campos, o con un campo obligatorio en `null` | Mensaje que indica el problema |
 | 404 | No existe una cita con ese id | `Cita no encontrada` |
+| 409 | Ya hay otra cita en la misma fecha y hora (POST, o PATCH que cambia `scheduled_at`) | `Ya existe una cita en esa fecha y hora.` |
 | 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1, campo obligatorio ausente o `Idempotency-Key` que no es un UUID | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
 | 422 | Se reusa una `Idempotency-Key` con datos distintos | `La llave de idempotencia ya se usó con datos distintos` |
 | 422 | `search` de más de 100 caracteres | FastAPI rechaza la petición antes de consultar la base |
@@ -413,13 +417,13 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 4. El router ejecuta el `SELECT ... JOIN` con el valor como parámetro (`%s`).
 5. Cada fila llega como diccionario y FastAPI la valida con `AppointmentResponse` y la devuelve como JSON.
 6. Al terminar la petición la conexión se cierra.
-7. La página pinta la tabla (agrupada por día, 10 citas por página) y los contadores por estado. Los filtros de estado, fechas, veterinario, especialidad y mascota se aplican en el navegador sobre esa lista.
+7. La página pinta la tabla (10 citas por página) y las tarjetas de resumen por estado. Los filtros de estado, fechas, veterinario, especialidad y mascota se aplican en el navegador sobre esa lista.
 
 ### Crear, editar o eliminar una cita
 
 1. El formulario se llena con `/api/pets`, `/api/veterinarians` y `/api/services`.
 2. La página valida los campos obligatorios, desactiva el botón y envía `POST` (con `Idempotency-Key`), `PATCH` o `DELETE`.
-3. FastAPI valida los datos con Pydantic y el router ejecuta el SQL parametrizado. En un `POST` repetido con la misma llave, devuelve la respuesta guardada sin crear otra cita.
+3. FastAPI valida los datos con Pydantic; al crear o cambiar la fecha, el router revisa que el horario esté libre (409 si no) y ejecuta el SQL parametrizado. En un `POST` repetido con la misma llave, devuelve la respuesta guardada sin crear otra cita.
 4. Si todo sale bien se confirma la transacción (commit); si algo falla, se revierte completa (rollback).
 5. La página muestra el mensaje de éxito o de error y recarga el listado.
 
@@ -428,7 +432,7 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 Capturas del 2026-12-11 con el diseño actual de la página (salvo donde se indica).
 
 ### Listado de citas (página web)
-Contadores por estado, citas agrupadas por día, paginación, búsqueda, filtros, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
+Captura del 2026-12-11, antes de las tarjetas de resumen. Paginación, búsqueda, filtros, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
 
 ![Listado de citas](docs/capturas/01_listado_citas.png)
 
@@ -541,6 +545,9 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 - [x] Diagramas de arquitectura y de flujo con el stack real (FastAPI, Render, tabla `appointments`).
 - [x] Búsqueda en SQL (`GET /api/appointments?search=`).
 - [x] Capturas con el diseño actual, incluidos los reportes documentados.
+- [ ] Capturas nuevas del listado con las tarjetas de resumen y del reporte "Ingresos por servicio" (`docs/capturas/16_reporte_agenda.png` ya no se usa).
+- [ ] Decidir si una cita **cancelada** debe seguir ocupando su horario: hoy la validación de 409 no mira el estado.
+- [ ] Unificar el período de los reportes: "Ingresos" cuenta N días con hoy (`N - 1` hacia atrás) y "Citas por veterinario" cuenta N + 1 días (`N` hacia atrás).
 - [ ] Permitir editar desde el formulario las citas de mascotas inactivas (hoy el formulario solo lista mascotas activas).
 - [ ] Revisar con el equipo las citas de prueba con fechas raras (#186 programada en 2021, #188, #193 y #199).
 
@@ -567,4 +574,7 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 | 2026-12-10 | Health check de Render cambiado a `/api` para que Neon pueda suspenderse |
 | 2026-12-10 | Rediseño del frontend: citas agrupadas por día, paginación, panel de filtros y reportes con gráficas |
 | 2026-12-10 | Arreglo tras el rediseño: la página no cargaba las citas; se restauraron la llave de idempotencia y los mensajes de error en español |
+| 2026-12-10 | Frontend: tarjetas de resumen por estado, columna de fecha en la tabla, ordenamiento de citas según el filtro y corrección del formato de fechas |
 | 2026-12-11 | Búsqueda en SQL (`?search=`), `sql/reportes.sql`, diagramas actualizados al stack real, capturas nuevas y versión en el enlace de `styles.css` |
+| 2026-12-11 | Reportes: "Ingresos por servicio" (solo citas completadas, precio histórico) reemplaza a "Agenda detallada"; filtros de período en ingresos y en citas por veterinario (`?revenue_period_days=`, `?veterinarian_period_days=`), que ahora muestra también las completadas; se quitó la exportación a CSV |
+| 2026-12-11 | Validación de horario: no se puede crear ni mover una cita a una fecha y hora ya ocupada (409); nombres de variables más descriptivos en el backend |
