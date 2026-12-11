@@ -7,18 +7,25 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Barra superior limpia y minimalista -->
+  <!-- Barra superior (Navbar) -->
   <header class="topbar">
-    <div class="topbar-left">
-      <div class="brand">
-        <span class="brand-icon">🐾</span>
-        <span class="brand-name">VetCare</span>
+    <div class="brand-container">
+      <div class="brand-icon-circle">
+        <svg viewBox="0 0 24 24" fill="white" width="24" height="24">
+          <path d="M12 2C9.5 2 7 4 7 7c0 2.5 2 4.5 4.5 4.5S16 9.5 16 7c0-3-2.5-5-4-5zm-5.5 7C4.5 9 3 10.5 3 12.5S4.5 16 6.5 16 10 14.5 10 12.5 8.5 9 6.5 9zm11 0c-2 0-3.5 1.5-3.5 3.5s1.5 3.5 3.5 3.5 3.5-1.5 3.5-3.5-1.5-3.5-3.5-3.5zM12 13c-2.5 0-5 2-5 4.5 0 1.5 1 2.5 2.5 2.5 1 0 1.5-.5 2.5-.5s1.5.5 2.5.5c1.5 0 2.5-1 2.5-2.5 0-2.5-2.5-4.5-5-4.5z"/>
+        </svg>
       </div>
-      <nav class="nav-tabs">
-        <button class="nav-tab active" data-view="citas">📅 Citas</button>
-        <button class="nav-tab" data-view="reportes">📊 Reportes</button>
-      </nav>
+      <div class="brand-text">
+        <span class="brand-name">VetCare</span>
+        <span class="brand-subtitle">CLÍNICA VETERINARIA</span>
+      </div>
     </div>
+
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-view="citas">📅 Citas</button>
+      <button class="nav-tab" data-view="reportes">📊 Reportes</button>
+    </nav>
+
     <div class="topbar-right">
       <button id="btn-nueva-cita" class="btn btn-primary">+ Nueva Cita</button>
     </div>
@@ -32,10 +39,21 @@
 
   <!-- VISTA 1: GESTIÓN DE CITAS -->
   <main id="view-citas" class="container">
-    <div class="page-heading">
-      <h2>Módulo de citas</h2>
-      <p class="subtitle">Consulta, filtra y administra las citas de la clínica.</p>
-    </div>
+    <!-- Tarjetas de resumen globales -->
+    <section class="summary-cards">
+      <div class="summary-card">
+        <span class="summary-title">Programadas</span>
+        <span class="summary-value text-blue" id="summary-programada">0</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-title">Completadas</span>
+        <span class="summary-value text-green" id="summary-completada">0</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-title">Canceladas</span>
+        <span class="summary-value text-red" id="summary-cancelada">0</span>
+      </div>
+    </section>
 
     <section class="card table-section">
       <div class="toolbar">
@@ -49,7 +67,7 @@
         <div class="toolbar-filters">
           <!-- Buscador -->
           <div class="search-box">
-            <input type="text" id="search-input" placeholder="🔍 Buscar mascota, dueño, veterinario o motivo..." aria-label="Buscar citas" />
+            <input type="text" id="search-input" placeholder="🔍 Buscar mascota, dueño, veterinario..." aria-label="Buscar citas" />
           </div>
           
           <!-- Botón de Filtros Avanzados -->
@@ -94,15 +112,15 @@
         </div>
       </div>
 
-      <!-- Paginación en la parte SUPERIOR -->
+      <!-- Fila de paginación (Mostrando X de Y + Controles) -->
       <div id="appointments-pagination" class="pagination top-pagination"></div>
 
       <div class="table-wrapper">
         <table class="appointments-table">
           <thead>
             <tr>
-              <th>Hora</th>
-              <th>Mascota y dueño</th>
+              <th>Fecha y Hora</th>
+              <th>Mascota y Dueño</th>
               <th>Veterinario</th>
               <th>Motivo</th>
               <th>Estado</th>
@@ -119,7 +137,7 @@
     </section>
   </main>
 
-  <!-- VISTA 2: REPORTES -->
+  <!-- VISTA 2: REPORTES (Sin cambios) -->
   <main id="view-reportes" class="container hidden">
     <div class="page-heading">
       <h2>Reportes de la clínica</h2>
@@ -135,7 +153,6 @@
 
     <div class="report-controls">
       <div class="report-filters">
-        <!-- Filtros específicos por reporte -->
         <div data-reports="agenda" class="report-filter-group">
           <input type="date" id="report-date-from" class="filter-input" title="Desde" />
           <input type="date" id="report-date-to" class="filter-input" title="Hasta" />
@@ -146,13 +163,11 @@
             <option value="">Todas las mascotas</option>
           </select>
         </div>
-        
         <div data-reports="pets_without_appointments" class="report-filter-group">
           <div class="search-box">
             <input type="text" id="report-search-pets" placeholder="🔍 Buscar mascota o dueño..." />
           </div>
         </div>
-
         <div data-reports="by_veterinarian" class="report-filter-group">
           <select id="report-specialty-filter" class="filter-select">
             <option value="">Todas las especialidades</option>
@@ -161,7 +176,6 @@
             <input type="text" id="report-search-vet" placeholder="🔍 Buscar veterinario..." />
           </div>
         </div>
-
         <div data-reports="high_demand" class="report-filter-group">
           <label id="demand-filter" class="demand-filter">
             Más de <input type="number" id="min-appointments" min="0" step="1" value="10" /> citas
@@ -172,26 +186,22 @@
     </div>
 
     <div class="report-layout">
-      <!-- Tarjeta Izquierda (Gráfico o Resumen) -->
       <section class="card chart-card">
         <h3 id="report-chart-title"></h3>
         <p id="report-chart-subtitle" class="card-subtitle"></p>
         <div id="report-chart"></div>
         <div id="report-insight" class="insight"></div>
       </section>
-
-      <!-- Tarjeta Derecha (Tabla) -->
       <section class="card table-card">
         <h3 id="report-table-title"></h3>
         <p id="report-description" class="card-subtitle"></p>
-        <!-- Paginación Superior -->
         <div id="report-pagination" class="pagination top-pagination"></div>
         <div class="table-wrapper"><table id="report-table"></table></div>
       </section>
     </div>
   </main>
 
-  <!-- Ventana emergente: Crear / Editar cita -->
+  <!-- Modales (Sin cambios) -->
   <div id="form-modal" class="modal hidden">
     <div id="form-panel" class="modal-content form-modal" role="dialog" aria-modal="true" aria-labelledby="form-title">
       <div class="panel-header">
@@ -248,7 +258,6 @@
     </div>
   </div>
 
-  <!-- MODAL DE DETALLE REDISEÑADO -->
   <div id="detail-modal" class="modal hidden">
     <div class="modal-content detail-modal-content">
       <div class="modal-header detail-header">
@@ -258,11 +267,8 @@
         </div>
         <button id="detail-close" class="alert-close" aria-label="Cerrar">&times;</button>
       </div>
-      
       <div id="detail-date-banner" class="date-banner"></div>
-      
       <div id="detail-body" class="detail-grid">
-        <!-- Columna Izquierda -->
         <div class="detail-col-left">
           <div class="detail-section">
             <h4>🐾 Datos del Paciente</h4>
@@ -279,8 +285,6 @@
             </div>
           </div>
         </div>
-        
-        <!-- Columna Derecha -->
         <div class="detail-col-right">
           <div class="detail-section">
             <h4>💼 Servicios Asociados</h4>
@@ -294,7 +298,6 @@
           </div>
         </div>
       </div>
-
       <div class="modal-footer detail-footer">
         <button type="button" class="btn btn-secondary" onclick="window.print()">🖨️ Imprimir comprobante</button>
         <div class="footer-actions">
@@ -305,7 +308,6 @@
     </div>
   </div>
 
-  <!-- Modal de Confirmación de Eliminación -->
   <div id="delete-modal" class="modal hidden">
     <div class="modal-content modal-sm">
       <div class="modal-header">

@@ -5,8 +5,8 @@ const IS_SEPARATE_LOCAL =
 const API_BASE_URL = IS_SEPARATE_LOCAL ? "http://localhost:8000/api" : "/api";
 
 // Configuraciones
-const APPOINTMENTS_PER_PAGE = 6; // Regla: máximo 6 citas por página
-const REPORT_ROWS_PER_PAGE = 5;  // Regla: 5 filas por página en reportes
+const APPOINTMENTS_PER_PAGE = 5; // Ajustado a 5 para coincidir con la imagen
+const REPORT_ROWS_PER_PAGE = 5;  
 const STATUS_NAMES = ["Programada", "Completada", "Cancelada"];
 const STATUS_COLORS = { Programada: "#0284c7", Completada: "#15803d", Cancelada: "#dc2626" };
 const CHART_COLORS = ["#178578", "#3b82f6", "#f59e0b", "#8b5cf6", "#ec4899", "#64748b", "#0ea5e9", "#84cc16"];
@@ -148,7 +148,8 @@ async function loadAppointments() {
     if (!response.ok) throw new Error("Error al cargar citas.");
     
     allAppointments = await response.json();
-    renderTable();
+    renderSummaryCards(); // Renderiza las 3 tarjetas superiores
+    renderTable();        // Renderiza la tabla y actualiza las píldoras
     await populateDropdownsFromData();
   } catch (error) {
     appointmentsTableBody.innerHTML = `<tr><td colspan="6" class="empty-state">⚠️ ${error.message}</td></tr>`;
@@ -156,11 +157,19 @@ async function loadAppointments() {
   }
 }
 
-function updateCounters(appointments) {
-  document.getElementById("count-todas").textContent = appointments.length;
-  document.getElementById("count-programada").textContent = appointments.filter(a => a.status === "Programada").length;
-  document.getElementById("count-completada").textContent = appointments.filter(a => a.status === "Completada").length;
-  document.getElementById("count-cancelada").textContent = appointments.filter(a => a.status === "Cancelada").length;
+// NUEVO: Las 3 tarjetas superiores siempre usan el total global
+function renderSummaryCards() {
+  document.getElementById("summary-programada").textContent = allAppointments.filter(a => a.status === "Programada").length;
+  document.getElementById("summary-completada").textContent = allAppointments.filter(a => a.status === "Completada").length;
+  document.getElementById("summary-cancelada").textContent = allAppointments.filter(a => a.status === "Cancelada").length;
+}
+
+// MODIFICADO: Las píldoras usan los datos filtrados que se le pasan
+function updateCounters(filteredAppointments) {
+  document.getElementById("count-todas").textContent = filteredAppointments.length;
+  document.getElementById("count-programada").textContent = filteredAppointments.filter(a => a.status === "Programada").length;
+  document.getElementById("count-completada").textContent = filteredAppointments.filter(a => a.status === "Completada").length;
+  document.getElementById("count-cancelada").textContent = filteredAppointments.filter(a => a.status === "Cancelada").length;
 }
 
 async function populateDropdownsFromData() {
@@ -270,10 +279,8 @@ function filterAppointments() {
   const query = normalizeText(searchInput.value.trim());
   
   return allAppointments.filter(a => {
-    // Filtro por píldoras de estado
     if (currentStatusFilter && a.status !== currentStatusFilter) return false;
     
-    // Filtros avanzados
     if (advancedFilters.veterinarian && a.veterinarian_name !== advancedFilters.veterinarian) return false;
     if (advancedFilters.specialty && a.specialty_name !== advancedFilters.specialty) return false;
     if (advancedFilters.pet && a.pet_name !== advancedFilters.pet) return false;
@@ -282,21 +289,16 @@ function filterAppointments() {
     if (advancedFilters.dateFrom && dateKey < advancedFilters.dateFrom) return false;
     if (advancedFilters.dateTo && dateKey > advancedFilters.dateTo) return false;
     
-    // Búsqueda de texto
     return matchesText(query, [a.pet_name, a.owner_name, a.veterinarian_name, a.reason]);
   });
 }
 
 function renderTable() {
   const matching = filterAppointments();
-  updateCounters(allAppointments); // Contadores siempre muestran el total real
+  updateCounters(matching); // Actualiza las píldoras con los datos filtrados
 
-  // Regla estricta: Programadas primero, luego ascendente por fecha
-  matching.sort((a, b) => {
-    if (a.status === "Programada" && b.status !== "Programada") return -1;
-    if (b.status === "Programada" && a.status !== "Programada") return 1;
-    return new Date(a.scheduled_at) - new Date(b.scheduled_at);
-  });
+  // Ordenamiento estrictamente cronológico ascendente
+  matching.sort((a, b) => new Date(a.scheduled_at) - new Date(b.scheduled_at));
 
   const paginationContainer = document.getElementById("appointments-pagination");
   appointmentsTableBody.innerHTML = "";
@@ -411,26 +413,22 @@ function openDetail(id) {
   const a = allAppointments.find(x => x.id === id);
   if (!a) return;
 
-  // Encabezado
   document.getElementById("detail-id").textContent = `#${a.id}`;
   const badge = document.getElementById("detail-status-badge");
   badge.textContent = a.status;
   badge.className = `status-badge status-${a.status}`;
 
-  // Banner Fecha
   const dateObj = new Date(a.scheduled_at);
   const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
   const dateStr = dateObj.toLocaleDateString("es-CO", options);
   document.getElementById("detail-date-banner").textContent = `${dateStr.charAt(0).toUpperCase() + dateStr.slice(1)} — ${formatTime(a.scheduled_at)}`;
 
-  // Columna Izquierda
   document.getElementById("detail-pet").textContent = a.pet_name;
   document.getElementById("detail-owner").textContent = a.owner_name;
   document.getElementById("detail-vet").textContent = `${a.veterinarian_name} (${a.specialty_name})`;
   document.getElementById("detail-reason").textContent = a.reason;
   document.getElementById("detail-notes").textContent = a.notes || "Sin notas adicionales.";
 
-  // Columna Derecha (Servicios)
   const tbody = document.getElementById("detail-services-body");
   tbody.innerHTML = "";
   let total = 0;
@@ -449,7 +447,6 @@ function openDetail(id) {
   }
   document.getElementById("detail-total").textContent = `Total Estimado: ${formatCurrency(total)}`;
 
-  // Configurar botones del modal
   document.getElementById("detail-edit-btn").onclick = () => {
     document.getElementById("detail-modal").classList.add("hidden");
     startEdit(a.id);
@@ -534,7 +531,7 @@ document.getElementById("delete-confirm").addEventListener("click", async () => 
     if (!res.ok) throw new Error("No se pudo eliminar.");
     showAlert("Cita eliminada.");
     loadAppointments();
-    if (reportData) loadReports(); // Recargar reportes si están abiertos
+    if (reportData) loadReports();
   } catch (err) {
     showAlert(err.message, "error");
   } finally {
@@ -658,7 +655,7 @@ document.getElementById("appointment-form").addEventListener("submit", async (e)
     showAlert(id ? "Cita actualizada." : "Cita creada exitosamente.");
     closeFormModal();
     loadAppointments();
-    if (reportData) loadReports(); // Recargar reportes si están activos
+    if (reportData) loadReports();
   } catch (err) {
     showAlert(err.message, "error");
   } finally {
@@ -787,7 +784,7 @@ function getFilteredReportRows() {
 function updateReportControls() {
   document.querySelectorAll(".report-filter-group").forEach(group => {
     if (!group.dataset.reports) return;
-    const visible = group.dataset.reports.split(" ").includes(currentReport);
+        const visible = group.dataset.reports.split(" ").includes(currentReport);
     group.classList.toggle("hidden", !visible);
   });
   
