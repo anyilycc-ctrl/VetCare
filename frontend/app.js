@@ -1128,5 +1128,5 @@ document.getElementById("btn-export").addEventListener("click", () => {
 });
 
 /* ---------- Inicio ---------- */
-setScheduledAtMinimum();
+
 loadAppointments();
