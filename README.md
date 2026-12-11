@@ -6,7 +6,7 @@ Proyecto final de Bases de Datos I (BDI-GB), **grupo 2**.
 
 **Sitio desplegado:** <https://vetcare-iio3.onrender.com> · API: [`/api/appointments`](https://vetcare-iio3.onrender.com/api/appointments) · Documentación: [`/docs`](https://vetcare-iio3.onrender.com/docs) · Estado: [`/api/health`](https://vetcare-iio3.onrender.com/api/health)
 
-> Está en el plan gratis de Render: si nadie lo visita en 15 minutos se apaga, y la primera visita tarda cerca de un minuto en cargar.
+> Está en el plan gratis de Render, que apaga el servicio tras 15 minutos sin visitas. Para evitarlo, la API se llama a sí misma cada 10 minutos ([keep-alive](#mantener-el-servicio-despierto-keep-alive)). Si aun así llega a apagarse, la primera visita tarda cerca de un minuto en cargar.
 
 VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro módulo es el CRUD de la tabla **`appointments`** (citas): una API REST en FastAPI que consulta PostgreSQL (Neon) con **SQL escrito a mano y parametrizado, sin ORM**, y una página web para listar, buscar, crear, editar, eliminar y cambiar el estado de las citas, con sus servicios asociados y una sección de cuatro reportes.
 
@@ -31,7 +31,7 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 ### Stack tecnológico
 
 - **Base de datos:** PostgreSQL 16 en [Neon](https://neon.tech)
-- **Backend:** Python 3.11 + FastAPI + psycopg 3 (con autorización del docente en lugar de Node.js + Express)
+- **Backend:** Python (3.11 en local, 3.13 en Render) + FastAPI + psycopg 3 (con autorización del docente en lugar de Node.js + Express)
 - **Acceso a datos:** SQL a mano con parámetros (`%s`), **sin ORM**
 - **Validación:** Pydantic (esquemas de respuesta y valores permitidos)
 - **Frontend:** HTML, CSS y JavaScript (lo sirve el mismo backend en `/`)
@@ -43,7 +43,9 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 2. **Conexión a PostgreSQL** (`app/database.py`): abre conexiones con el usuario de mínimo privilegio `vetcare_app` y las entrega a cada ruta como dependencia (`Depends(get_db)`).
 3. **Esquemas** (`app/schemas.py`): definen y validan los datos que entran (crear y editar citas) y la forma de las respuestas.
 4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
-5. **Frontend** (`frontend/`): tabla de citas con contadores, filtros y búsqueda; formulario de crear/editar en ventana emergente; detalle, confirmación de borrado y pestaña de reportes.
+5. **Idempotencia** (`app/idempotency.py`): registra la llave `Idempotency-Key` de cada cita nueva para que un envío repetido no cree otra cita.
+6. **Keep-alive** (`app/keep_alive.py`): en Render, llama a la propia API cada 10 minutos para que el plan gratis no apague el servicio.
+7. **Frontend** (`frontend/`): tabla de citas con contadores, filtros y búsqueda; formulario de crear/editar en ventana emergente; detalle, confirmación de borrado y pestaña de reportes.
 
 ## Estructura del proyecto
 
@@ -149,7 +151,7 @@ La aplicación queda disponible en:
 
 ## Despliegue en Render
 
-El servicio está publicado en <https://vetcare-iio3.onrender.com> (servicio `vetcare`, plan Free, creado con el Blueprint desde la URL pública del repositorio). La versión publicada es la del Avance 2 (CRUD, reportes y correcciones del 8 de diciembre), desplegada el 2026-12-08.
+El servicio está publicado en <https://vetcare-iio3.onrender.com> (servicio `vetcare`, plan Free, creado con el Blueprint desde la URL pública del repositorio). La última versión desplegada es el commit `c19e0e4` (idempotencia y keep-alive), el 2026-12-10.
 
 ![Servicio en Render](docs/capturas/07_render_live.png)
 
@@ -176,7 +178,7 @@ La versión de Python la toma de `.python-version` (3.13).
    - `ALLOWED_ORIGINS` (opcional) = la URL del servicio. En nuestro despliegue: `https://vetcare-iio3.onrender.com`.
 7. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
 
-En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
+En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar; el [keep-alive](#mantener-el-servicio-despierto-keep-alive) lo evita.
 
 ### Actualizar el sitio después de un cambio
 
@@ -340,7 +342,8 @@ Elimina primero los servicios asociados (`appointment_services`) y luego la cita
 | 400 | El servicio no existe o está inactivo | `El servicio {id} no existe o no está activo` |
 | 400 | PATCH sin campos, o con un campo obligatorio en `null` | Mensaje que indica el problema |
 | 404 | No existe una cita con ese id | `Cita no encontrada` |
-| 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1 o campo obligatorio ausente | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
+| 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1, campo obligatorio ausente o `Idempotency-Key` que no es un UUID | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
+| 422 | Se reusa una `Idempotency-Key` con datos distintos | `La llave de idempotencia ya se usó con datos distintos` |
 | 503 | La base de datos no responde o las credenciales son incorrectas | `No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos.` (el detalle técnico solo queda en el log del servidor) |
 
 ## Reportes
@@ -392,8 +395,8 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 ### Crear, editar o eliminar una cita
 
 1. El formulario se llena con `/api/pets`, `/api/veterinarians` y `/api/services`.
-2. La página valida los campos obligatorios y envía `POST`, `PATCH` o `DELETE`.
-3. FastAPI valida los datos con Pydantic y el router ejecuta el SQL parametrizado.
+2. La página valida los campos obligatorios, desactiva el botón y envía `POST` (con `Idempotency-Key`), `PATCH` o `DELETE`.
+3. FastAPI valida los datos con Pydantic y el router ejecuta el SQL parametrizado. En un `POST` repetido con la misma llave, devuelve la respuesta guardada sin crear otra cita.
 4. Si todo sale bien se confirma la transacción (commit); si algo falla, se revierte completa (rollback).
 5. La página muestra el mensaje de éxito o de error y recarga el listado.
 
@@ -455,7 +458,7 @@ La API responde 422 e indica los valores permitidos.
 ![Health check](docs/capturas/06_health.png)
 
 ### Servicio desplegado en Render
-Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la URL pública. Abajo se ve el historial de despliegues: el del Avance 2 se hizo con **Manual Deploy** y tardó 58.5 s.
+Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repositorio `anyilycc-ctrl/VetCare` rama `main` y la URL pública. Abajo se ve el historial de despliegues: el del Avance 2 se hizo con **Manual Deploy** y tardó 58.5 s.
 
 ![Render Live](docs/capturas/07_render_live.png)
 
@@ -496,6 +499,10 @@ Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repo
 
 - [ ] Agregar a `sql/` el archivo `sql/reportes.sql` con las cuatro consultas de reportes.
 - [ ] Actualizar los diagramas de arquitectura y de flujo: todavía muestran Node.js + Express y la tabla `pets`.
+- [ ] Hacer la búsqueda en SQL: hoy filtra en el navegador.
+- [ ] Que los contadores por estado se actualicen también con los filtros (hoy solo en la vista "Todas").
+- [ ] Permitir editar desde el formulario las citas de mascotas inactivas.
+- [ ] Capturas de los reportes "Agenda detallada" y "Mascotas sin citas".
 
 ## Historial del proyecto
 
@@ -517,3 +524,4 @@ Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repo
 | 2026-12-08 | Versión del Avance 2 desplegada en Render |
 | 2026-12-09 | **Avance 2** presentado y aprobado. Observaciones del docente: aplicar el patrón de idempotencia y pulir detalles del frontend |
 | 2026-12-10 | Patrón de idempotencia en `POST /api/appointments` (tabla `idempotency_keys`, botón que se desactiva al guardar) y keep-alive para Render; se borraron 13 citas duplicadas de la presentación |
+| 2026-12-10 | Health check de Render cambiado a `/api` para que Neon pueda suspenderse |
