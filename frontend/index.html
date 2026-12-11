@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VetCare · Gestión de Citas</title>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2026-12-11" />
 </head>
 <body>
   <!-- Barra superior limpia y minimalista -->
@@ -49,7 +49,7 @@
         <div class="toolbar-filters">
           <!-- Buscador -->
           <div class="search-box">
-            <input type="text" id="search-input" placeholder="🔍 Buscar mascota, dueño, veterinario o motivo..." aria-label="Buscar citas" />
+            <input type="text" id="search-input" maxlength="100" placeholder="🔍 Buscar mascota, dueño, veterinario o motivo..." aria-label="Buscar citas" />
           </div>
           
           <!-- Botón de Filtros Avanzados -->
@@ -322,6 +322,6 @@
   </div>
 
   <!-- ?v= cambia en cada versión para que el navegador no use un app.js viejo guardado en caché. -->
-  <script src="app.js?v=2026-12-10b"></script>
+  <script src="app.js?v=2026-12-11"></script>
 </body>
 </html>

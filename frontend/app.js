@@ -191,11 +191,44 @@ async function loadAppointments() {
     if (!response.ok) throw new Error("Error al cargar citas.");
     
     allAppointments = await response.json();
-    renderTable();
+    await loadSearchResults();
     await populateDropdownsFromData();
   } catch (error) {
     appointmentsTableBody.innerHTML = `<tr><td colspan="6" class="empty-state">⚠️ ${error.message}</td></tr>`;
     showAlert("No se pudo conectar con la API.", "error");
+  }
+}
+
+// Búsqueda en SQL: el texto se manda a la API (?search=) y PostgreSQL filtra
+// con LIKE. Mientras no haya texto, se usa la lista completa.
+let searchResults = null;
+let searchRequestNumber = 0;
+let searchTimer = null;
+
+async function loadSearchResults() {
+  const text = searchInput.value.trim();
+  const requestNumber = ++searchRequestNumber;
+
+  if (text === "") {
+    searchResults = null;
+    renderTable();
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_BASE_URL}/appointments?search=${encodeURIComponent(text)}`);
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(getErrorMessage(errorData, "No se pudo buscar."));
+    }
+    const results = await response.json();
+    // Si mientras tanto se escribió otra cosa, se ignora esta respuesta vieja.
+    if (requestNumber !== searchRequestNumber) return;
+    searchResults = results;
+    renderTable();
+  } catch (error) {
+    if (requestNumber !== searchRequestNumber) return;
+    showAlert(error.name === "TypeError" ? "No hubo conexión con el servidor." : error.message, "error");
   }
 }
 
@@ -310,9 +343,10 @@ document.getElementById("btn-clear-filters").addEventListener("click", () => {
 
 /* Renderizado de la Tabla */
 function filterAppointments() {
-  const query = normalizeText(searchInput.value.trim());
-  
-  return allAppointments.filter(a => {
+  // La búsqueda de texto ya la hizo la API; aquí solo se aplican estado y filtros.
+  const baseList = searchResults || allAppointments;
+
+  return baseList.filter(a => {
     // Filtro por píldoras de estado
     if (currentStatusFilter && a.status !== currentStatusFilter) return false;
     
@@ -324,9 +358,8 @@ function filterAppointments() {
     const dateKey = getDateKey(a.scheduled_at);
     if (advancedFilters.dateFrom && dateKey < advancedFilters.dateFrom) return false;
     if (advancedFilters.dateTo && dateKey > advancedFilters.dateTo) return false;
-    
-    // Búsqueda de texto
-    return matchesText(query, [a.pet_name, a.owner_name, a.veterinarian_name, a.reason]);
+
+    return true;
   });
 }
 
@@ -423,7 +456,12 @@ function appendAppointmentRow(a) {
 }
 
 /* Eventos de búsqueda y píldoras */
-searchInput.addEventListener("input", () => { appointmentsPage = 1; renderTable(); });
+searchInput.addEventListener("input", () => {
+  appointmentsPage = 1;
+  // Espera a que se deje de escribir 300 ms para no consultar la base en cada tecla.
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(loadSearchResults, 300);
+});
 document.querySelectorAll(".pill").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));

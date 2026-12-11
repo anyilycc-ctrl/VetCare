@@ -8,6 +8,7 @@ El SQL se escribe a mano, usa alias T1, T2, etc., y parametriza los valores
 del usuario con %s para que no se interpreten como parte de la consulta.
 """
 
+import unicodedata
 from typing import List, Optional
 from uuid import UUID
 
@@ -66,6 +67,28 @@ BASE_APPOINTMENT_SELECT_QUERY = """
     INNER JOIN vetcare.veterinarians T4 ON T1.veterinarian_id = T4.id
     INNER JOIN vetcare.specialties T5   ON T4.specialty_id = T5.id
 """
+
+
+# Letras con tilde y su versión sin tilde, para que "ramirez" encuentre "Ramírez".
+# Es texto fijo del código (no del usuario), por eso puede ir dentro del SQL.
+ACCENTS_SQL = "'áéíóúüñ', 'aeiouun'"
+
+
+def normalize_search_text(text: Optional[str]) -> str:
+    """Quita espacios sobrantes, pasa a minúsculas y quita las tildes."""
+    if not text:
+        return ""
+    without_accents = "".join(
+        character
+        for character in unicodedata.normalize("NFD", text.strip().lower())
+        if unicodedata.category(character) != "Mn"
+    )
+    return " ".join(without_accents.split())
+
+
+def escape_like(text: str) -> str:
+    """Escapa % y _ para que el usuario los busque como texto y no como comodines."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def sync_appointment_services(
@@ -139,15 +162,34 @@ def list_appointments(
         alias="status",
         description="Filtra por estado: Programada, Completada o Cancelada"
     ),
+    search: Optional[str] = Query(
+        default=None,
+        max_length=100,
+        description="Busca por mascota, dueño, veterinario o motivo (sin importar mayúsculas ni tildes)",
+    ),
     db_connection=Depends(get_db),
 ):
-    """Lista citas; el parámetro opcional `status` filtra por estado."""
+    """Lista citas; `status` filtra por estado y `search` busca por texto."""
     sql_query = BASE_APPOINTMENT_SELECT_QUERY
+    conditions = []
     query_params = []
 
     if status_filter:
-        sql_query += " WHERE T1.status = %s"
+        conditions.append("T1.status = %s")
         query_params.append(status_filter)
+
+    search_text = normalize_search_text(search)
+    if search_text:
+        # Se juntan los textos de la cita en uno solo, en minúsculas y sin tildes,
+        # y se busca el patrón con LIKE. El texto del usuario va como parámetro.
+        conditions.append(
+            f"TRANSLATE(LOWER(CONCAT_WS(' ', T2.name, T3.first_name, T3.last_name,"
+            f" T4.first_name, T4.last_name, T1.reason)), {ACCENTS_SQL}) LIKE %s ESCAPE '\\'"
+        )
+        query_params.append(f"%{escape_like(search_text)}%")
+
+    if conditions:
+        sql_query += " WHERE " + " AND ".join(conditions)
 
     sql_query += " ORDER BY T1.scheduled_at DESC, T1.id DESC;"
 
