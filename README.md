@@ -45,7 +45,7 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
 5. **Idempotencia** (`app/idempotency.py`): registra la llave `Idempotency-Key` de cada cita nueva para que un envío repetido no cree otra cita.
 6. **Keep-alive** (`app/keep_alive.py`): en Render, llama a la propia API cada 10 minutos para que el plan gratis no apague el servicio.
-7. **Frontend** (`frontend/`): tarjetas de resumen (programadas, completadas, canceladas), tabla de citas con columna de fecha, paginación (10 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); en "Todas" la más reciente va primero y al filtrar por estado la más próxima va primero; formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas, paginación y filtros de período (7, 30, 90 días o todo el tiempo), servicio y especialidad.
+7. **Frontend** (`frontend/`): tarjetas de resumen (programadas, completadas, canceladas), tabla de citas con columna de fecha, paginación (10 por página), búsqueda sin importar mayúsculas ni tildes y panel de filtros (fechas, veterinario, especialidad, mascota); en "Todas" la más reciente va primero y al filtrar por estado la más próxima va primero; formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas, paginación y filtros de período (7, 30, 90 días o todo el tiempo), servicio y especialidad.
 
 ## Estructura del proyecto
 
@@ -278,7 +278,7 @@ ORDER BY T1.scheduled_at DESC, T1.id DESC;
 
 Se usa `INNER JOIN` porque `pet_id` y `veterinarian_id` son `NOT NULL`: toda cita tiene mascota y veterinario.
 
-**Búsqueda (`?search=`).** La caja de búsqueda de la página llama a la API y el filtro lo hace PostgreSQL. Si llega `search`, se agrega esta condición (con `AND` si también llega `status`):
+**Búsqueda (`?search=`).** El filtro lo hace PostgreSQL. La caja de búsqueda de la página, en cambio, filtra en el navegador la lista que ya cargó (función `normalizeText` de `frontend/app.js`); `?search=` queda disponible en la API y en `sql/reportes.sql`. Si llega `search`, se agrega esta condición (con `AND` si también llega `status`):
 
 ```sql
 WHERE TRANSLATE(LOWER(CONCAT_WS(' ', T2.name, T3.first_name, T3.last_name,
@@ -350,7 +350,7 @@ Si se cambia `scheduled_at`, se revisa que ninguna otra cita ocupe esa fecha y h
 
 ### DELETE /api/appointments/{id}
 
-Elimina primero los servicios asociados (`appointment_services`) y luego la cita, en la misma transacción. Responde **204** sin contenido, o 404 si no existe.
+Elimina primero los servicios asociados (`appointment_services`) y luego la cita, en la misma transacción. Responde **204** sin contenido, 404 si no existe o **409** si la cita está completada (las completadas se conservan como historial). En la tabla, las citas completadas no muestran el botón de eliminar ni permiten elegir "Cancelada".
 
 ### Errores manejados
 
@@ -361,6 +361,8 @@ Elimina primero los servicios asociados (`appointment_services`) y luego la cita
 | 400 | PATCH sin campos, o con un campo obligatorio en `null` | Mensaje que indica el problema |
 | 404 | No existe una cita con ese id | `Cita no encontrada` |
 | 409 | Ya hay otra cita en la misma fecha y hora (POST, o PATCH que cambia `scheduled_at`) | `Ya existe una cita en esa fecha y hora.` |
+| 409 | Se intenta pasar a `Cancelada` una cita completada | `No se puede cancelar una cita completada.` |
+| 409 | Se intenta eliminar una cita completada | `No se puede eliminar una cita completada.` |
 | 422 | Estado no permitido, motivo vacío o de más de 200 caracteres, fecha pasada al crear, servicio repetido, cantidad menor que 1, campo obligatorio ausente o `Idempotency-Key` que no es un UUID | FastAPI rechaza la petición antes de ejecutar cualquier consulta |
 | 422 | Se reusa una `Idempotency-Key` con datos distintos | `La llave de idempotencia ya se usó con datos distintos` |
 | 422 | `search` de más de 100 caracteres | FastAPI rechaza la petición antes de consultar la base |
@@ -411,7 +413,7 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 
 ### Consulta del listado
 
-1. El usuario abre la página (`/`); `frontend/app.js` llama a `GET /api/appointments`. Al escribir en la búsqueda llama a `GET /api/appointments?search=...`.
+1. El usuario abre la página (`/`); `frontend/app.js` llama a `GET /api/appointments`. Al escribir en la búsqueda no vuelve a llamar a la API: filtra la lista ya cargada.
 2. FastAPI valida `status` (si viene) contra los estados permitidos y que `search` no pase de 100 caracteres.
 3. `get_db` abre una conexión con `vetcare_app`.
 4. El router ejecuta el `SELECT ... JOIN` con el valor como parámetro (`%s`).
@@ -429,29 +431,36 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 
 ## Capturas de pantalla
 
-Capturas del 2026-12-11 con el diseño actual de la página (salvo donde se indica).
+Capturas del 2026-12-11 (noche) tomadas del sitio en Render con la interfaz final (salvo donde se indica). El logo de la barra superior no aparece porque `frontend/assets/vetcare-logo.png` todavía no está en el repositorio.
 
 ### Listado de citas (página web)
-Captura del 2026-12-11, antes de las tarjetas de resumen. Paginación, búsqueda, filtros, cambio de estado desde la tabla y acciones de ver, editar y eliminar.
+Tarjetas de resumen con el total de la clínica (19 programadas, 147 completadas, 19 canceladas), pestañas de estado, búsqueda, filtros y paginación de 10 en 10. En "Todas" la cita más reciente va primero. Una cita completada no muestra el botón de eliminar.
 
 ![Listado de citas](docs/capturas/01_listado_citas.png)
 
-### Búsqueda en SQL (`?search=ramirez`)
-La búsqueda la hace PostgreSQL: `ramirez` encuentra a los dueños `Ramírez` (sin importar la tilde). 10 resultados.
+### Filtro por estado: Programadas
+Al elegir un estado, la cita más próxima va primero. Las tarjetas de arriba no cambian: siempre cuentan todas las citas.
 
-![Búsqueda](docs/capturas/14_busqueda_sql.png)
+![Programadas](docs/capturas/18_filtro_programadas.png)
+
+### Búsqueda sin tildes (`gomez`)
+`gomez` encuentra a `Gómez` en mascota, dueño, veterinario o motivo. 60 resultados.
+
+![Búsqueda](docs/capturas/14_busqueda.png)
 
 ### Panel de filtros
-Fechas, veterinario, especialidad y mascota. Aquí, solo Medicina general (94 citas).
+Fechas, veterinario, especialidad y mascota. Aquí, solo Medicina general (89 citas).
 
 ![Filtros](docs/capturas/15_filtros_avanzados.png)
 
 ### Formulario de cita (crear y editar)
-Mascota, veterinario, fecha (solo futura), motivo, servicios con cantidad y total, estado y notas.
+Mascota, veterinario, fecha (solo futura), motivo, servicios con cantidad y notas. El total se recalcula al marcar un servicio o cambiar la cantidad: aquí 1 × $ 55.000 + 2 × $ 95.000 = $ 245.000.
 
 ![Formulario de cita](docs/capturas/08_formulario_cita.png)
 
 ### Detalle de una cita con sus servicios
+
+Cita #193 con sus cuatro servicios, el precio guardado de cada uno y el total.
 
 ![Detalle de cita](docs/capturas/09_detalle_cita.png)
 
@@ -465,15 +474,23 @@ Captura del 2026-12-08, con la interfaz anterior. La cita de prueba #195 tenía 
 
 ![Cita eliminada](docs/capturas/13_borrar_cita_con_servicios.png)
 
+### Reporte: ingresos por servicio (`SUM` + `GROUP BY`)
+Últimos 30 días, solo citas completadas: $ 900.000 en 5 servicios. Gráfica de barras hecha con HTML y CSS, sin librerías.
+
+![Ingresos por servicio](docs/capturas/16_reporte_ingresos.png)
+
 ### Reporte: mascotas sin citas (`LEFT JOIN` + `IS NULL`)
+17 de 80 mascotas activas sin citas. La dona se dibuja con SVG (`createDonutChart`).
 
 ![Mascotas sin citas](docs/capturas/17_reporte_mascotas_sin_citas.png)
 
 ### Reporte: citas por veterinario (`COUNT` + `GROUP BY`)
+Últimos 30 días, con citas totales, completadas y si el veterinario está activo.
 
 ![Citas por veterinario](docs/capturas/10_reporte_por_veterinario.png)
 
 ### Reporte: alta demanda (`HAVING`)
+6 veterinarios con más de 10 citas; la línea punteada marca el umbral.
 
 ![Alta demanda](docs/capturas/11_reporte_alta_demanda.png)
 
@@ -545,9 +562,10 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 - [x] Diagramas de arquitectura y de flujo con el stack real (FastAPI, Render, tabla `appointments`).
 - [x] Búsqueda en SQL (`GET /api/appointments?search=`).
 - [x] Capturas con el diseño actual, incluidos los reportes documentados.
-- [ ] Capturas nuevas del listado con las tarjetas de resumen y del reporte "Ingresos por servicio" (`docs/capturas/16_reporte_agenda.png` ya no se usa).
+- [x] Capturas nuevas con la interfaz final (listado, filtros, formulario, detalle y los cuatro reportes).
+- [ ] Subir el logo `frontend/assets/vetcare-logo.png`: `index.html` lo pide y hoy responde 404.
 - [ ] Decidir si una cita **cancelada** debe seguir ocupando su horario: hoy la validación de 409 no mira el estado.
-- [ ] Unificar el período de los reportes: "Ingresos" cuenta N días con hoy (`N - 1` hacia atrás) y "Citas por veterinario" cuenta N + 1 días (`N` hacia atrás).
+- [x] Unificar el período de los reportes: ambos cuentan N días incluyendo hoy.
 - [ ] Permitir editar desde el formulario las citas de mascotas inactivas (hoy el formulario solo lista mascotas activas).
 - [ ] Revisar con el equipo las citas de prueba con fechas raras (#186 programada en 2021, #188, #193 y #199).
 
@@ -578,3 +596,4 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 | 2026-12-11 | Búsqueda en SQL (`?search=`), `sql/reportes.sql`, diagramas actualizados al stack real, capturas nuevas y versión en el enlace de `styles.css` |
 | 2026-12-11 | Reportes: "Ingresos por servicio" (solo citas completadas, precio histórico) reemplaza a "Agenda detallada"; filtros de período en ingresos y en citas por veterinario (`?revenue_period_days=`, `?veterinarian_period_days=`), que ahora muestra también las completadas; se quitó la exportación a CSV |
 | 2026-12-11 | Validación de horario: no se puede crear ni mover una cita a una fecha y hora ya ocupada (409); nombres de variables más descriptivos en el backend |
+| 2026-12-11 | Las citas completadas no se pueden cancelar ni eliminar (409); mismo período de N días en los dos reportes; capturas nuevas con la interfaz final |
