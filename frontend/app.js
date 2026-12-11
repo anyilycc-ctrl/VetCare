@@ -1,8 +1,8 @@
 // Configuración de API
-const IS_SEPARATE_LOCAL =
+const IS_USING_SEPARATE_LOCAL_API =
   location.protocol === "file:" ||
   ((location.hostname === "localhost" || location.hostname === "127.0.0.1") && location.port !== "8000");
-const API_BASE_URL = IS_SEPARATE_LOCAL ? "http://localhost:8000/api" : "/api";
+const API_BASE_URL = IS_USING_SEPARATE_LOCAL_API ? "http://localhost:8000/api" : "/api";
 
 // Configuraciones
 const APPOINTMENTS_PER_PAGE = 10;
@@ -173,7 +173,7 @@ function getErrorMessage(errorData, fallback) {
 // Idempotencia: cada cita nueva lleva una llave (Idempotency-Key). Si el mismo
 // envío se repite (doble clic, conexión lenta, reintento), se manda la MISMA
 // llave y la API crea la cita una sola vez. Si cambian los datos, llave nueva.
-let pendingCreation = null;
+let pendingAppointmentCreation = null;
 
 function createIdempotencyKey() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -184,13 +184,14 @@ function createIdempotencyKey() {
 }
 
 function getIdempotencyKey(requestBody) {
-  if (!pendingCreation || pendingCreation.body !== requestBody) {
-    pendingCreation = { key: createIdempotencyKey(), body: requestBody };
+  if (!pendingAppointmentCreation || pendingAppointmentCreation.body !== requestBody) {
+    pendingAppointmentCreation = { key: createIdempotencyKey(), body: requestBody };
   }
-  return pendingCreation.key;
+  return pendingAppointmentCreation.key;
 }
 
 /* ---------- Citas: Carga y Filtros ---------- */
+// Carga las citas, refresca el resumen y la tabla, y después prepara los catálogos.
 async function loadAppointments() {
   try {
     const response = await fetch(API_BASE_URL + "/appointments");
@@ -206,7 +207,7 @@ async function loadAppointments() {
   }
 }
 
-// NUEVO: Las 3 tarjetas superiores siempre usan el total global
+// Muestra el total global de citas por estado, sin aplicar filtros de la tabla.
 function renderSummaryCards() {
   document.getElementById("summary-programada").textContent = allAppointments.filter(appointment => appointment.status === "Programada").length;
   document.getElementById("summary-completada").textContent = allAppointments.filter(appointment => appointment.status === "Completada").length;
@@ -214,6 +215,7 @@ function renderSummaryCards() {
 }
 
 async function populateDropdownsFromData() {
+  // Usa los catálogos de la API para llenar los selectores de citas y reportes.
   try {
     const [petsResponse, veterinariansResponse, servicesResponse] = await Promise.all([
       fetch(API_BASE_URL + "/pets"), fetch(API_BASE_URL + "/veterinarians"), fetch(API_BASE_URL + "/services")
@@ -283,6 +285,7 @@ function updateFilterCount() {
 }
 
 function readAdvancedFilters() {
+  // Guarda los filtros elegidos, vuelve a la primera página y actualiza la lista.
   advancedFilters.dateFrom = document.getElementById("filter-date-from").value;
   advancedFilters.dateTo = document.getElementById("filter-date-to").value;
   advancedFilters.veterinarian = document.getElementById("vet-filter").value;
@@ -323,6 +326,7 @@ searchInput.addEventListener("input", () => {
 
 /* Renderizado de la Tabla */
 function filterAppointments() {
+  // Combina estado, filtros avanzados y búsqueda para decidir qué citas mostrar.
   const searchQuery = normalizeText(searchInput.value.trim());
   
   return allAppointments.filter(appointment => {
@@ -341,6 +345,7 @@ function filterAppointments() {
 }
 
 function renderTable() {
+  // Ordena las citas coincidentes por fecha y dibuja solo la página actual.
   const matchingAppointments = filterAppointments();
 
   matchingAppointments.sort((firstAppointment, secondAppointment) => {
@@ -393,7 +398,13 @@ function appendAppointmentRow(appointment) {
 
   const statusCell = addElement(appointmentTableRow, "td");
   const statusSelect = addElement(statusCell, "select", undefined, `status-select status-${appointment.status}`);
-  STATUS_NAMES.forEach(statusName => addOption(statusSelect, statusName, statusName));
+  STATUS_NAMES.forEach(statusName => {
+    const statusOption = addOption(statusSelect, statusName, statusName);
+    if (appointment.status === "Completada" && statusName === "Cancelada") {
+      statusOption.disabled = true;
+      statusOption.title = "No se puede cancelar una cita completada.";
+    }
+  });
   statusSelect.value = appointment.status;
   statusSelect.addEventListener("change", () => handleStatusChange(appointment.id, statusSelect.value, statusSelect));
 
@@ -408,19 +419,25 @@ function appendAppointmentRow(appointment) {
   editButton.title = "Editar cita";
   editButton.addEventListener("click", () => startEdit(appointment.id));
 
-  const deleteButton = addElement(actions, "button", "🗑️", "action-btn action-danger");
-  deleteButton.title = "Eliminar cita";
-  deleteButton.addEventListener("click", () => askDelete(appointment.id, appointment.pet_name));
+  if (appointment.status !== "Completada") {
+    const deleteButton = addElement(actions, "button", "🗑️", "action-btn action-danger");
+    deleteButton.title = "Eliminar cita";
+    deleteButton.addEventListener("click", () => askDelete(appointment.id, appointment.pet_name));
+  }
 }
 
 
 /* ---------- CRUD y Modales ---------- */
 async function handleStatusChange(appointmentId, newStatus, statusSelect) {
+  // Guarda el nuevo estado; si la API falla, restaura el valor anterior.
   try {
     const response = await fetch(`${API_BASE_URL}/appointments/${appointmentId}`, {
       method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: newStatus })
     });
-    if (!response.ok) throw new Error("Error al actualizar estado.");
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(getErrorMessage(errorData, "Error al actualizar estado."));
+    }
     showAlert(`Cita #${appointmentId} actualizada a ${newStatus}.`);
     await loadAppointments();
   } catch (error) {
@@ -431,6 +448,7 @@ async function handleStatusChange(appointmentId, newStatus, statusSelect) {
 }
 
 function openDetail(appointmentId) {
+  // Muestra los datos de la cita y calcula el total con los precios guardados.
   const appointment = allAppointments.find(candidate => candidate.id === appointmentId);
   if (!appointment) return;
 
@@ -486,6 +504,7 @@ function closeFormModal() {
 document.getElementById("form-close").addEventListener("click", closeFormModal);
 
 function startEdit(appointmentId) {
+  // Carga los datos existentes en el formulario para editar la cita seleccionada.
   const appointment = allAppointments.find(candidate => candidate.id === appointmentId);
   if (!appointment) return;
 
@@ -495,10 +514,6 @@ function startEdit(appointmentId) {
   document.getElementById("pet-select").value = appointment.pet_id;
   document.getElementById("vet-select").value = appointment.veterinarian_id;
   document.getElementById("reason-input").value = appointment.reason;
-  
-  const statusSelect = document.getElementById("status-select");
-  statusSelect.disabled = false;
-  statusSelect.value = appointment.status;
   
   document.getElementById("notes-input").value = appointment.notes || "";
   selectAppointmentServices(appointment.services || []);
@@ -510,13 +525,11 @@ function startEdit(appointmentId) {
 }
 
 function resetForm() {
-  pendingCreation = null;
+  // Restablece campos, servicios y fecha mínima antes de abrir el formulario.
+  pendingAppointmentCreation = null;
   document.getElementById("form-title").textContent = "Nueva Cita";
   document.getElementById("appointment-form").reset();
   document.getElementById("appointment-id").value = "";
-  const statusSelect = document.getElementById("status-select");
-  statusSelect.disabled = true;
-  statusSelect.value = "Programada";
   
   const now = new Date();
   now.setSeconds(0, 0);
@@ -543,7 +556,10 @@ document.getElementById("delete-confirm").addEventListener("click", async () => 
   if (!pendingDeletionAppointmentId) return;
   try {
     const response = await fetch(`${API_BASE_URL}/appointments/${pendingDeletionAppointmentId}`, { method: "DELETE" });
-    if (!response.ok) throw new Error("No se pudo eliminar.");
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(getErrorMessage(errorData, "No se pudo eliminar."));
+    }
     showAlert("Cita eliminada.");
     loadAppointments();
     if (reportData) loadReports();
@@ -557,6 +573,7 @@ document.getElementById("delete-confirm").addEventListener("click", async () => 
 
 /* Lógica de servicios en el formulario */
 function renderServiceOptions(services) {
+  // Crea una casilla y un campo de cantidad para cada servicio disponible.
   const list = document.getElementById("services-list");
   list.innerHTML = "";
   services.forEach(service => {
@@ -595,6 +612,7 @@ function renderServiceOptions(services) {
 }
 
 function selectAppointmentServices(services) {
+  // Marca los servicios de la cita y carga sus cantidades al editarla.
   document.querySelectorAll(".service-checkbox").forEach(serviceCheckbox => serviceCheckbox.checked = false);
   document.querySelectorAll(".service-quantity").forEach(quantityInput => { quantityInput.value = 1; quantityInput.disabled = true; });
 
@@ -615,6 +633,7 @@ function clearAppointmentServices() {
 }
 
 function updateServiceTotal() {
+  // Actualiza el total estimado usando precio actual por cantidad seleccionada.
   let totalServiceCost = 0;
   document.querySelectorAll(".service-checkbox:checked").forEach(serviceCheckbox => {
     const quantity = Number(serviceCheckbox.closest(".service-option").querySelector(".service-quantity").value);
@@ -631,6 +650,7 @@ function getSelectedServices() {
 }
 
 /* Guardar Cita */
+// Envía POST para crear o PATCH para editar; el POST usa llave para evitar duplicados.
 document.getElementById("appointment-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (isSavingAppointment) return;
@@ -641,10 +661,10 @@ document.getElementById("appointment-form").addEventListener("submit", async (ev
     veterinarian_id: Number(document.getElementById("vet-select").value),
     scheduled_at: document.getElementById("scheduled-at").value,
     reason: document.getElementById("reason-input").value.trim(),
-    status: appointmentId ? document.getElementById("status-select").value : "Programada",
     notes: document.getElementById("notes-input").value.trim() || null,
     services: getSelectedServices()
   };
+  if (!appointmentId) appointmentPayload.status = "Programada";
 
   if (!appointmentPayload.pet_id || !appointmentPayload.veterinarian_id || !appointmentPayload.scheduled_at || !appointmentPayload.reason) {
     return showAlert("Completa todos los campos obligatorios.", "error");
@@ -699,6 +719,7 @@ document.querySelectorAll(".nav-tab").forEach(navigationTab => {
 });
 
 /* ---------- Reportes ---------- */
+// Define las columnas y descripciones que cada pestaña usa para dibujar su tabla.
 const REPORT_DEFINITIONS = {
   service_revenue: {
     title: "Ingresos por servicio",
@@ -1022,12 +1043,14 @@ function renderReportTable() {
 }
 
 function renderReports() {
+  // Mantiene sincronizados los filtros, el gráfico y la tabla del reporte seleccionado.
   updateReportControls();
   renderReportChart();
   renderReportTable();
 }
 
 async function loadReports() {
+  // Solicita los reportes y sus períodos a la API, luego actualiza los selectores y la vista.
   try {
     const reportQueryParameters = new URLSearchParams({
       min_appointments: String(getMinimumAppointments()),
@@ -1045,6 +1068,7 @@ async function loadReports() {
 }
 
 function populateRevenueServiceFilter() {
+  // Combina el catálogo activo con servicios que tuvieron ingresos en el período.
   const serviceFilter = document.getElementById("report-service-filter");
   const selectedService = reportFilters.service;
   const serviceNames = new Set(availableServices.map(service => service.name));

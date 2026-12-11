@@ -73,7 +73,8 @@ ORDER BY T1.name, T1.id;
 -- Se usa COUNT(T3.id) y no COUNT(*): con LEFT JOIN, un veterinario sin
 -- citas aparece en una fila con T3.id en NULL; COUNT(T3.id) no cuenta los
 -- NULL y le da 0, mientras que COUNT(*) le daría 1. El rango usa los últimos
--- 30 días; sustituye 30 por 0 para incluir todas las fechas.
+-- 30 días contando hoy como el primer día; sustituye 30 por 0 para incluir
+-- todas las fechas.
 SELECT
     CONCAT(T1.first_name, ' ', T1.last_name) AS veterinarian_name,
     T2.name AS specialty_name,
@@ -87,7 +88,7 @@ LEFT JOIN vetcare.appointments T3
    AND (
         30 = 0
         OR (
-            T3.scheduled_at >= CURRENT_DATE - (30 * INTERVAL '1 day')
+            T3.scheduled_at >= CURRENT_DATE - ((30 - 1) * INTERVAL '1 day')
             AND T3.scheduled_at < CURRENT_DATE + INTERVAL '1 day'
         )
    )

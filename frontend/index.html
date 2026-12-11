@@ -4,17 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VetCare · Gestión de Citas</title>
-  <link rel="stylesheet" href="styles.css?v=2026-12-11" />
+  <link rel="stylesheet" href="styles.css?v=2026-12-11-logo" />
 </head>
 <body>
   <!-- Barra superior (Navbar) -->
   <header class="topbar">
     <div class="brand-container">
-      <div class="brand-icon-circle">
-        <svg viewBox="0 0 24 24" fill="white" width="24" height="24">
-          <path d="M12 2C9.5 2 7 4 7 7c0 2.5 2 4.5 4.5 4.5S16 9.5 16 7c0-3-2.5-5-4-5zm-5.5 7C4.5 9 3 10.5 3 12.5S4.5 16 6.5 16 10 14.5 10 12.5 8.5 9 6.5 9zm11 0c-2 0-3.5 1.5-3.5 3.5s1.5 3.5 3.5 3.5 3.5-1.5 3.5-3.5-1.5-3.5-3.5-3.5zM12 13c-2.5 0-5 2-5 4.5 0 1.5 1 2.5 2.5 2.5 1 0 1.5-.5 2.5-.5s1.5.5 2.5.5c1.5 0 2.5-1 2.5-2.5 0-2.5-2.5-4.5-5-4.5z"/>
-        </svg>
-      </div>
+      <img class="brand-logo" src="assets/vetcare-logo.png" alt="VetCare" width="48" height="48" />
       <div class="brand-text">
         <span class="brand-name">VetCare</span>
         <span class="brand-subtitle">CLÍNICA VETERINARIA</span>
@@ -243,14 +239,6 @@
             <span class="field-hint">Cargando servicios...</span>
           </div>
           <div class="services-total">Total: <span id="services-total">$0</span></div>
-        </div>
-        <div class="form-group">
-          <label for="status-select">Estado de la cita</label>
-          <select id="status-select" required disabled>
-            <option value="Programada">Programada</option>
-            <option value="Completada">Completada</option>
-            <option value="Cancelada">Cancelada</option>
-          </select>
         </div>
         <div class="form-group">
           <label for="notes-input">Notas clínicas</label>

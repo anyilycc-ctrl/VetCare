@@ -88,6 +88,7 @@ def ensure_appointment_slot_available(
     """
     query_params = [appointment_datetime]
     if excluded_appointment_id is not None:
+        # La condición SQL es fija; el ID excluido sigue enviándose como parámetro.
         slot_availability_query += " AND id <> %s"
         query_params.append(excluded_appointment_id)
     slot_availability_query += ") AS occupied;"
@@ -200,6 +201,7 @@ def list_appointments(
     conditions = []
     query_params = []
 
+    # Solo se agregan fragmentos SQL fijos; los valores del usuario van en query_params.
     if status_filter:
         conditions.append("T1.status = %s")
         query_params.append(status_filter)
@@ -342,6 +344,7 @@ def update_appointment(
 
     `notes: null` limpia las notas. Si se envía `services`, la lista reemplaza
     las asociaciones actuales; una lista vacía las elimina todas.
+    Una cita completada no puede cambiarse a Cancelada.
     """
     provided_fields = appointment_update_payload.model_fields_set
 
@@ -377,9 +380,30 @@ def update_appointment(
             update_params.append(field_value)
 
     updated_appointment_query = f"{BASE_APPOINTMENT_SELECT_QUERY} WHERE T1.id = %s;"
+    appointment_status_query = """
+        SELECT status
+        FROM vetcare.appointments
+        WHERE id = %s
+        FOR UPDATE;
+    """
 
     try:
         with db_connection.cursor() as db_cursor:
+            db_cursor.execute(appointment_status_query, [appointment_id])
+            existing_appointment = db_cursor.fetchone()
+            if not existing_appointment:
+                raise HTTPException(status_code=404, detail="Cita no encontrada")
+
+            if (
+                existing_appointment["status"] == "Completada"
+                and "status" in provided_fields
+                and appointment_update_payload.status == "Cancelada"
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="No se puede cancelar una cita completada.",
+                )
+
             if set_clauses:
                 if "scheduled_at" in provided_fields:
                     ensure_appointment_slot_available(
@@ -400,14 +424,7 @@ def update_appointment(
                 db_cursor.execute(update_sql_query, update_params)
                 updated_row = db_cursor.fetchone()
             else:
-                db_cursor.execute(
-                    "SELECT id FROM vetcare.appointments WHERE id = %s;",
-                    [appointment_id],
-                )
-                updated_row = db_cursor.fetchone()
-
-            if not updated_row:
-                raise HTTPException(status_code=404, detail="Cita no encontrada")
+                updated_row = existing_appointment
 
             if "services" in provided_fields:
                 if appointment_update_payload.services is None:
@@ -436,11 +453,18 @@ def delete_appointment(
     appointment_id: int = Path(..., gt=0, description="ID de la cita"),
     db_connection=Depends(get_db),
 ):
-    """Elimina una cita y sus servicios asociados; responde 404 si no existe.
+    """Elimina una cita no completada y sus servicios asociados.
 
     Primero se borran las filas de `appointment_services`, porque su llave
     foránea impide borrar una cita que todavía tiene servicios. Los dos DELETE
-    van en la misma transacción: se aplican ambos o ninguno.
+    van en la misma transacción: se aplican ambos o ninguno. Las citas
+    completadas se protegen y responden 409 en lugar de eliminarse.
+    """
+    appointment_status_query = """
+        SELECT status
+        FROM vetcare.appointments
+        WHERE id = %s
+        FOR UPDATE;
     """
     delete_services_sql_query = (
         "DELETE FROM vetcare.appointment_services WHERE appointment_id = %s;"
@@ -449,9 +473,18 @@ def delete_appointment(
     delete_params = [appointment_id]
 
     with db_connection.cursor() as db_cursor:
+        db_cursor.execute(appointment_status_query, delete_params)
+        existing_appointment = db_cursor.fetchone()
+        if not existing_appointment:
+            raise HTTPException(status_code=404, detail="Cita no encontrada")
+        if existing_appointment["status"] == "Completada":
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede eliminar una cita completada.",
+            )
+
         db_cursor.execute(delete_services_sql_query, delete_params)
         db_cursor.execute(delete_sql_query, delete_params)
         deleted_row = db_cursor.fetchone()
-
         if not deleted_row:
             raise HTTPException(status_code=404, detail="Cita no encontrada")

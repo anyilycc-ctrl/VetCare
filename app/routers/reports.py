@@ -47,6 +47,7 @@ PETS_WITHOUT_APPOINTMENTS_QUERY = """
 """
 
 # 3. Citas por veterinario: actividad en el período seleccionado.
+# Se cuenta hoy como el primer día para que el rango incluya exactamente N días.
 BY_VETERINARIAN_QUERY = """
     SELECT
         CONCAT(T1.first_name, ' ', T1.last_name) AS veterinarian_name,
@@ -61,7 +62,7 @@ BY_VETERINARIAN_QUERY = """
        AND (
             %s = 0
             OR (
-                T3.scheduled_at >= CURRENT_DATE - (%s * INTERVAL '1 day')
+                T3.scheduled_at >= CURRENT_DATE - ((%s - 1) * INTERVAL '1 day')
                 AND T3.scheduled_at < CURRENT_DATE + INTERVAL '1 day'
             )
        )
