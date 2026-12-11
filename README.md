@@ -170,10 +170,11 @@ La versión de Python la toma de `.python-version` (3.13).
 2. Language: `Python 3`.
 3. Build Command: `pip install -r requirements.txt`
 4. Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-5. En **Environment > Environment Variables** agrega:
+5. En **Settings > Health Check Path** pon `/api` (no `/api/health`: ver [Mantener el servicio despierto](#mantener-el-servicio-despierto-keep-alive)).
+6. En **Environment > Environment Variables** agrega:
    - `DATABASE_URL` = cadena de conexión de `vetcare_app` (la misma del `.env`).
    - `ALLOWED_ORIGINS` (opcional) = la URL del servicio. En nuestro despliegue: `https://vetcare-iio3.onrender.com`.
-6. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
+7. Guarda los cambios (Render vuelve a desplegar) y prueba `/`, `/api/health`, `/api/appointments` y `/docs`.
 
 En el plan gratis el servicio se duerme tras 15 minutos sin uso y tarda cerca de un minuto en despertar.
 
@@ -191,6 +192,7 @@ En el plan Free, Render apaga el servicio tras 15 minutos sin peticiones y despe
 
 - Solo se activa en Render: usa `RENDER_EXTERNAL_URL`, que Render define solo. En local no hace nada.
 - Llama a `/api`, que no consulta la base: Neon puede seguir durmiéndose y no gasta horas de cómputo.
+- Por lo mismo, el **Health Check Path** de Render es `/api` y no `/api/health`. Render revisa esa ruta cada pocos segundos (en los logs se ve como `GET` desde `10.x.x.x`); si fuera `/api/health`, cada revisión haría un `SELECT 1` y, con el servicio siempre encendido, Neon nunca se suspendería. Esas revisiones internas no cuentan como actividad para Render, por eso hace falta el keep-alive.
 - `KEEP_ALIVE_MINUTES` (opcional) cambia el intervalo; `0` la apaga.
 - En los logs de Render aparece `🔁 Keep-alive: ... respondió 200` cada 10 minutos.
 - Límite del plan Free: 750 horas al mes por cuenta. Un servicio siempre encendido usa unas 744, así que no conviene tener otro servicio gratis activo en la misma cuenta.

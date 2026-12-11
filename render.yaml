@@ -10,7 +10,10 @@ services:
     branch: main
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /api/health
+    # Render revisa esta ruta cada pocos segundos. /api no consulta la base:
+    # con /api/health (SELECT 1) Neon nunca se suspendería y gastaría horas
+    # de cómputo. /api/health queda para revisarlo a mano.
+    healthCheckPath: /api
     autoDeploy: true
     envVars:
       - key: DATABASE_URL
