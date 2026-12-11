@@ -122,24 +122,28 @@ class AppointmentCreate(BaseModel):
     @field_validator("services")
     @classmethod
     def services_must_be_unique(
-        cls, value: List[AppointmentServiceInput]
+        cls, services: List[AppointmentServiceInput]
     ) -> List[AppointmentServiceInput]:
         """Evita repetir un mismo servicio en la lista de una cita."""
-        service_ids = [service.service_id for service in value]
-        if len(service_ids) != len(set(service_ids)):
+        service_ids = [service.service_id for service in services]
+        if len(services) != len(set(service_ids)):
             raise ValueError("No puedes agregar el mismo servicio más de una vez")
-        return value
+        return services
 
     @field_validator("scheduled_at")
     @classmethod
-    def scheduled_at_must_be_in_the_future(cls, value: datetime) -> datetime:
+    def scheduled_at_must_be_in_the_future(cls, scheduled_at: datetime) -> datetime:
         """Rechaza citas pasadas; una fecha sin zona se toma como hora de Colombia."""
-        scheduled_at = value if value.tzinfo else value.replace(tzinfo=CLINIC_TIMEZONE)
+        validated_scheduled_at = (
+            scheduled_at
+            if scheduled_at.tzinfo
+            else scheduled_at.replace(tzinfo=CLINIC_TIMEZONE)
+        )
 
-        if scheduled_at <= datetime.now(CLINIC_TIMEZONE):
+        if validated_scheduled_at <= datetime.now(CLINIC_TIMEZONE):
             raise ValueError("La fecha y hora de la cita debe ser futura")
 
-        return value
+        return scheduled_at
 
 
 class AppointmentUpdate(BaseModel):
@@ -160,13 +164,13 @@ class AppointmentUpdate(BaseModel):
     @field_validator("services")
     @classmethod
     def services_must_be_unique(
-        cls, value: Optional[List[AppointmentServiceInput]]
+        cls, services: Optional[List[AppointmentServiceInput]]
     ) -> Optional[List[AppointmentServiceInput]]:
         """Evita servicios duplicados cuando el PATCH incluye esa lista."""
-        if value is None:
-            return value
+        if services is None:
+            return services
 
-        service_ids = [service.service_id for service in value]
-        if len(service_ids) != len(set(service_ids)):
+        service_ids = [service.service_id for service in services]
+        if len(services) != len(set(service_ids)):
             raise ValueError("No puedes agregar el mismo servicio más de una vez")
-        return value
+        return services

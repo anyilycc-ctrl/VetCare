@@ -16,29 +16,30 @@ SET search_path TO vetcare;
 
 
 -- ---------------------------------------------------------------------
--- 1. Agenda detallada · INNER JOIN de 5 tablas
+-- 1. Ingresos por servicio y período · SUM + GROUP BY
 -- ---------------------------------------------------------------------
--- Pregunta de negocio: ¿qué citas tiene la clínica, de qué mascota y dueño
--- son y quién las atiende?
---
--- La cita solo guarda ids (pet_id, veterinarian_id). Para mostrar nombres
--- se sigue la cadena: cita -> mascota -> dueño, y cita -> veterinario ->
--- especialidad. Es INNER JOIN porque pet_id y veterinarian_id son NOT NULL:
--- toda cita tiene mascota y veterinario, así que ninguna fila se pierde.
+-- Pregunta de negocio: ¿qué servicios generan mayor facturación real?
+-- Solo se consideran citas completadas. Se usa el precio histórico guardado
+-- en appointment_services, no el precio actual de services.
+-- Cambia 30 por 7 o 90; usa 0 para incluir todas las fechas.
 SELECT
-    T1.scheduled_at,
-    T2.name AS pet_name,
-    CONCAT(T3.first_name, ' ', T3.last_name) AS owner_name,
-    CONCAT(T4.first_name, ' ', T4.last_name) AS veterinarian_name,
-    T5.name AS specialty_name,
-    T1.status
-FROM vetcare.appointments T1
-INNER JOIN vetcare.pets T2          ON T1.pet_id = T2.id              -- mascota de la cita
-INNER JOIN vetcare.clients T3       ON T2.client_id = T3.id           -- dueño de la mascota
-INNER JOIN vetcare.veterinarians T4 ON T1.veterinarian_id = T4.id     -- veterinario asignado
-INNER JOIN vetcare.specialties T5   ON T4.specialty_id = T5.id        -- su especialidad
-ORDER BY T1.scheduled_at DESC, T1.id DESC
-LIMIT 50;
+    T3.name AS service_name,
+    SUM(T1.quantity * T1.unit_price) AS revenue,
+    SUM(T1.quantity) AS units,
+    COUNT(DISTINCT T2.id) AS appointment_count
+FROM vetcare.appointment_services T1
+INNER JOIN vetcare.appointments T2 ON T1.appointment_id = T2.id
+INNER JOIN vetcare.services T3 ON T1.service_id = T3.id
+WHERE T2.status = 'Completada'
+  AND (
+      30 = 0
+      OR (
+          T2.scheduled_at >= CURRENT_DATE - ((30 - 1) * INTERVAL '1 day')
+          AND T2.scheduled_at < CURRENT_DATE + INTERVAL '1 day'
+      )
+  )
+GROUP BY T3.id, T3.name
+ORDER BY revenue DESC, T3.name;
 
 
 -- ---------------------------------------------------------------------
@@ -71,15 +72,26 @@ ORDER BY T1.name, T1.id;
 -- GROUP BY arma un grupo por veterinario y COUNT cuenta sus citas.
 -- Se usa COUNT(T3.id) y no COUNT(*): con LEFT JOIN, un veterinario sin
 -- citas aparece en una fila con T3.id en NULL; COUNT(T3.id) no cuenta los
--- NULL y le da 0, mientras que COUNT(*) le daría 1.
+-- NULL y le da 0, mientras que COUNT(*) le daría 1. El rango usa los últimos
+-- 30 días; sustituye 30 por 0 para incluir todas las fechas.
 SELECT
     CONCAT(T1.first_name, ' ', T1.last_name) AS veterinarian_name,
     T2.name AS specialty_name,
-    COUNT(T3.id) AS total
+    COUNT(T3.id) AS total,
+    COUNT(T3.id) FILTER (WHERE T3.status = 'Completada') AS completed,
+    T1.is_active
 FROM vetcare.veterinarians T1
 INNER JOIN vetcare.specialties T2  ON T1.specialty_id = T2.id
-LEFT JOIN vetcare.appointments T3  ON T3.veterinarian_id = T1.id
-GROUP BY T1.id, T1.first_name, T1.last_name, T2.name
+LEFT JOIN vetcare.appointments T3
+    ON T3.veterinarian_id = T1.id
+   AND (
+        30 = 0
+        OR (
+            T3.scheduled_at >= CURRENT_DATE - (30 * INTERVAL '1 day')
+            AND T3.scheduled_at < CURRENT_DATE + INTERVAL '1 day'
+        )
+   )
+GROUP BY T1.id, T1.first_name, T1.last_name, T1.is_active, T2.name
 ORDER BY total DESC, veterinarian_name;
 
 

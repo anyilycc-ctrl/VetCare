@@ -74,21 +74,47 @@ BASE_APPOINTMENT_SELECT_QUERY = """
 ACCENTS_SQL = "'áéíóúüñ', 'aeiouun'"
 
 
-def normalize_search_text(text: Optional[str]) -> str:
+def ensure_appointment_slot_available(
+    db_cursor,
+    appointment_datetime,
+    excluded_appointment_id=None,
+):
+    """Rechaza otra cita registrada en la misma fecha y hora."""
+    slot_availability_query = """
+        SELECT EXISTS (
+            SELECT 1
+            FROM vetcare.appointments
+            WHERE scheduled_at = %s
+    """
+    query_params = [appointment_datetime]
+    if excluded_appointment_id is not None:
+        slot_availability_query += " AND id <> %s"
+        query_params.append(excluded_appointment_id)
+    slot_availability_query += ") AS occupied;"
+
+    db_cursor.execute(slot_availability_query, query_params)
+    if db_cursor.fetchone()["occupied"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya existe una cita en esa fecha y hora.",
+        )
+
+
+def normalize_search_text(search_text: Optional[str]) -> str:
     """Quita espacios sobrantes, pasa a minúsculas y quita las tildes."""
-    if not text:
+    if not search_text:
         return ""
     without_accents = "".join(
         character
-        for character in unicodedata.normalize("NFD", text.strip().lower())
+        for character in unicodedata.normalize("NFD", search_text.strip().lower())
         if unicodedata.category(character) != "Mn"
     )
     return " ".join(without_accents.split())
 
 
-def escape_like(text: str) -> str:
+def escape_like(search_text: str) -> str:
     """Escapa % y _ para que el usuario los busque como texto y no como comodines."""
-    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return search_text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def sync_appointment_services(
@@ -273,6 +299,10 @@ def create_appointment(
                 if previous_response:
                     return previous_response
 
+            ensure_appointment_slot_available(
+                db_cursor,
+                appointment_payload.scheduled_at,
+            )
             db_cursor.execute(insert_sql_query, insert_params)
             inserted_row = db_cursor.fetchone()
             created_appointment_id = inserted_row["id"]
@@ -351,6 +381,13 @@ def update_appointment(
     try:
         with db_connection.cursor() as db_cursor:
             if set_clauses:
+                if "scheduled_at" in provided_fields:
+                    ensure_appointment_slot_available(
+                        db_cursor,
+                        appointment_update_payload.scheduled_at,
+                        excluded_appointment_id=appointment_id,
+                    )
+
                 set_clause_sql = ",\n            ".join(set_clauses)
                 update_sql_query = f"""
                     UPDATE vetcare.appointments T1

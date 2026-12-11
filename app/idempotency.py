@@ -31,9 +31,9 @@ from psycopg.types.json import Jsonb
 KEY_LIFETIME = "24 hours"
 
 
-def request_fingerprint(payload: Any) -> str:
+def request_fingerprint(request_payload: Any) -> str:
     """Huella SHA-256 de los datos enviados, con las claves ordenadas."""
-    canonical_json = json.dumps(jsonable_encoder(payload), sort_keys=True)
+    canonical_json = json.dumps(jsonable_encoder(request_payload), sort_keys=True)
     return hashlib.sha256(canonical_json.encode("utf-8")).hexdigest()
 
 

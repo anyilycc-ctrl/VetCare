@@ -45,7 +45,7 @@ if not DATABASE_URL.startswith(("postgresql://", "postgres://")):
 def get_connection():
     """Abre una conexión nueva a la base de datos.
 
-    Se usa con `with get_connection() as conn:`. Al salir del bloque,
+    Se usa con `with get_connection() as database_connection:`. Al salir del bloque,
     psycopg confirma (commit) los cambios si todo salió bien, hace
     rollback si hubo un error y cierra la conexión.
 
@@ -59,17 +59,17 @@ def get_connection():
 def get_db():
     """Dependencia de FastAPI: entrega una conexión por petición.
 
-    Las rutas la reciben con `conn = Depends(get_db)`. Al terminar la
+    Las rutas la reciben como `db_connection = Depends(get_db)`. Al terminar la
     petición la conexión se confirma (o se revierte si hubo error) y se cierra.
     """
-    with get_connection() as conn:
-        yield conn
+    with get_connection() as database_connection:
+        yield database_connection
 
 
 def check_db():
     """Verifica la conexión al arrancar (SELECT 1). No crea ni modifica tablas:
     el esquema se crea con los scripts de content/scripts/."""
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute("SELECT 1 AS ok;")
-            return cur.fetchone()["ok"] == 1
+    with get_connection() as database_connection:
+        with database_connection.cursor() as database_cursor:
+            database_cursor.execute("SELECT 1 AS ok;")
+            return database_cursor.fetchone()["ok"] == 1

@@ -59,10 +59,10 @@
     <section class="card table-section">
       <div class="toolbar">
         <div class="filter-pills">
-          <button class="pill active" data-status="">Todas <span id="count-todas" class="pill-count">0</span></button>
-          <button class="pill" data-status="Programada">Programadas <span id="count-programada" class="pill-count">0</span></button>
-          <button class="pill" data-status="Completada">Completadas <span id="count-completada" class="pill-count">0</span></button>
-          <button class="pill" data-status="Cancelada">Canceladas <span id="count-cancelada" class="pill-count">0</span></button>
+          <button class="pill active" data-status="">Todas</button>
+          <button class="pill" data-status="Programada">Programadas</button>
+          <button class="pill" data-status="Completada">Completadas</button>
+          <button class="pill" data-status="Cancelada">Canceladas</button>
         </div>
         
         <div class="toolbar-filters">
@@ -120,7 +120,8 @@
         <table class="appointments-table">
           <thead>
             <tr>
-              <th>Fecha y Hora</th>
+              <th>Fecha</th>
+              <th>Hora</th>
               <th>Mascota y Dueño</th>
               <th>Veterinario</th>
               <th>Motivo</th>
@@ -130,7 +131,7 @@
           </thead>
           <tbody id="appointments-tbody">
             <tr>
-              <td colspan="6" class="empty-state">Cargando citas...</td>
+              <td colspan="7" class="empty-state">Cargando citas...</td>
             </tr>
           </tbody>
         </table>
@@ -138,30 +139,27 @@
     </section>
   </main>
 
-  <!-- VISTA 2: REPORTES (Sin cambios) -->
+  <!-- VISTA 2: REPORTES -->
   <main id="view-reportes" class="container hidden">
-    <div class="page-heading">
-      <h2>Reportes de la clínica</h2>
-      <p class="subtitle">Estadísticas y análisis de citas.</p>
-    </div>
-
+    <h2 class="visually-hidden">Reportes de la clínica</h2>
     <div class="segmented" role="tablist" aria-label="Reportes disponibles">
-      <button class="segment active" data-report="agenda" role="tab">Agenda detallada</button>
-      <button class="segment" data-report="pets_without_appointments" role="tab">Mascotas sin citas</button>
-      <button class="segment" data-report="by_veterinarian" role="tab">Citas por veterinario</button>
-      <button class="segment" data-report="high_demand" role="tab">Alta demanda</button>
+      <button class="segment active" data-report="service_revenue" role="tab">💰 Ingresos por servicio</button>
+      <button class="segment" data-report="pets_without_appointments" role="tab">🐾 Mascotas sin citas</button>
+      <button class="segment" data-report="by_veterinarian" role="tab">📅 Citas por veterinario</button>
+      <button class="segment" data-report="high_demand" role="tab">📈 Alta demanda</button>
     </div>
 
     <div class="report-controls">
       <div class="report-filters">
-        <div data-reports="agenda" class="report-filter-group">
-          <input type="date" id="report-date-from" class="filter-input" title="Desde" />
-          <input type="date" id="report-date-to" class="filter-input" title="Hasta" />
-          <select id="report-vet-filter" class="filter-select">
-            <option value="">Todos los veterinarios</option>
+        <div data-reports="service_revenue" class="report-filter-group revenue-report-filters">
+          <select id="report-revenue-period-filter" class="filter-select" aria-label="Período de ingresos">
+            <option value="7">Rango: Últimos 7 días</option>
+            <option value="30" selected>Rango: Últimos 30 días</option>
+            <option value="90">Rango: Últimos 90 días</option>
+            <option value="0">Rango: Todo el tiempo</option>
           </select>
-          <select id="report-pet-filter" class="filter-select">
-            <option value="">Todas las mascotas</option>
+          <select id="report-service-filter" class="filter-select" aria-label="Filtrar por servicio">
+            <option value="">Todos los servicios</option>
           </select>
         </div>
         <div data-reports="pets_without_appointments" class="report-filter-group">
@@ -169,12 +167,18 @@
             <input type="text" id="report-search-pets" placeholder="🔍 Buscar mascota o dueño..." />
           </div>
         </div>
-        <div data-reports="by_veterinarian" class="report-filter-group">
+        <div data-reports="by_veterinarian" class="report-filter-group veterinarian-report-filters">
           <select id="report-specialty-filter" class="filter-select">
-            <option value="">Todas las especialidades</option>
+            <option value="">Especialidad: Todas</option>
+          </select>
+          <select id="report-period-filter" class="filter-select" aria-label="Período del reporte">
+            <option value="7">Rango: Últimos 7 días</option>
+            <option value="30" selected>Rango: Últimos 30 días</option>
+            <option value="90">Rango: Últimos 90 días</option>
+            <option value="0">Rango: Todo el tiempo</option>
           </select>
           <div class="search-box">
-            <input type="text" id="report-search-vet" placeholder="🔍 Buscar veterinario..." />
+            <input type="text" id="report-search-vet" placeholder="🔍 Buscar veterinario..." aria-label="Buscar veterinario" />
           </div>
         </div>
         <div data-reports="high_demand" class="report-filter-group">
@@ -183,7 +187,6 @@
           </label>
         </div>
       </div>
-      <button id="btn-export" type="button" class="btn btn-outline">📥 Exportar CSV</button>
     </div>
 
     <div class="report-layout">
@@ -196,8 +199,8 @@
       <section class="card table-card">
         <h3 id="report-table-title"></h3>
         <p id="report-description" class="card-subtitle"></p>
-        <div id="report-pagination" class="pagination top-pagination"></div>
         <div class="table-wrapper"><table id="report-table"></table></div>
+        <div id="report-pagination" class="pagination report-pagination"></div>
       </section>
     </div>
   </main>
@@ -208,7 +211,6 @@
       <div class="panel-header">
         <h2 id="form-title">Nueva Cita</h2>
         <div class="panel-actions">
-          <button type="button" id="btn-reset-form" class="btn-link">Limpiar</button>
           <button type="button" id="form-close" class="alert-close" aria-label="Cerrar">&times;</button>
         </div>
       </div>
@@ -266,7 +268,6 @@
           <h3>Detalle de la Cita <span id="detail-id"></span></h3>
           <div id="detail-status-badge" class="status-badge"></div>
         </div>
-        <button id="detail-close" class="alert-close" aria-label="Cerrar">&times;</button>
       </div>
       <div id="detail-date-banner" class="date-banner"></div>
       <div id="detail-body" class="detail-grid">
@@ -300,10 +301,9 @@
         </div>
       </div>
       <div class="modal-footer detail-footer">
-        <button type="button" class="btn btn-secondary" onclick="window.print()">🖨️ Imprimir comprobante</button>
+        <button type="button" class="btn btn-secondary btn-print-receipt" onclick="window.print()">🖨️ Imprimir comprobante</button>
         <div class="footer-actions">
           <button type="button" id="detail-close-btn" class="btn btn-secondary">Cerrar</button>
-          <button type="button" id="detail-edit-btn" class="btn btn-primary">✏️ Editar Cita</button>
         </div>
       </div>
     </div>

@@ -45,7 +45,7 @@ VetCare es una aplicación web para gestionar una clínica veterinaria. Nuestro 
 4. **Routers** (`app/routers/`): un archivo por módulo con sus rutas y su SQL: `appointments.py` (CRUD de citas), `catalog.py` (mascotas, veterinarios y servicios para el formulario) y `reports.py` (reportes).
 5. **Idempotencia** (`app/idempotency.py`): registra la llave `Idempotency-Key` de cada cita nueva para que un envío repetido no cree otra cita.
 6. **Keep-alive** (`app/keep_alive.py`): en Render, llama a la propia API cada 10 minutos para que el plan gratis no apague el servicio.
-7. **Frontend** (`frontend/`): tabla de citas agrupada por día, con contadores, paginación (6 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas, paginación y exportación a CSV.
+7. **Frontend** (`frontend/`): tabla de citas agrupada por día, con contadores, paginación (10 por página), búsqueda (la hace la API en SQL) y panel de filtros (fechas, veterinario, especialidad, mascota); formulario de crear/editar en ventana emergente; detalle con servicios y total; confirmación de borrado; pestaña de reportes con gráficas y paginación.
 
 ## Estructura del proyecto
 
@@ -214,7 +214,7 @@ En el plan Free, Render apaga el servicio tras 15 minutos sin peticiones y despe
 | GET | `/api/pets` | `SELECT ... JOIN clients` (mascotas activas) | Listo |
 | GET | `/api/veterinarians` | `SELECT ... JOIN specialties` (veterinarios activos) | Listo |
 | GET | `/api/services` | `SELECT ...` (servicios activos con su precio) | Listo |
-| GET | `/api/reports` | Los cuatro reportes (parámetro opcional `?min_appointments=`, por defecto 10) | Listo |
+| GET | `/api/reports` | Los cuatro reportes (`?revenue_period_days=` y `?veterinarian_period_days=` por defecto 30; 0 incluye todas las fechas; `?min_appointments=` por defecto 10) | Listo |
 
 ### GET /api
 
@@ -368,16 +368,16 @@ Cada reporte responde una pregunta de negocio. El SQL está en `app/routers/repo
 
 | # | Pregunta de negocio | Reporte | Técnica SQL |
 |---|---------------------|---------|-------------|
-| 1 | ¿Qué citas tiene la clínica, de qué mascota y dueño son y quién las atiende? | Agenda detallada (50 con fecha más reciente) | `INNER JOIN` de 5 tablas |
+| 1 | ¿Qué servicios generan mayor facturación real en el período? | Ingresos por servicio (solo citas completadas) | `SUM(quantity * unit_price)` + `GROUP BY` |
 | 2 | ¿Qué mascotas activas nunca han tenido una cita, para contactar a sus dueños? | Mascotas sin citas | `LEFT JOIN` + `IS NULL` |
 | 3 | ¿Cuántas citas tiene cada veterinario, incluso los que no tienen ninguna? | Citas por veterinario | `LEFT JOIN` + `COUNT` + `GROUP BY` |
 | 4 | ¿Qué veterinarios superan N citas programadas o completadas? | Alta demanda | `GROUP BY` + `HAVING COUNT(...) > %s` |
 
 Puntos clave para explicar cada consulta:
 
-- **Agenda (JOIN):** la cita solo guarda ids; los nombres salen de seguir la cadena cita → mascota → dueño y cita → veterinario → especialidad. Es `INNER JOIN` porque toda cita tiene mascota y veterinario (`NOT NULL`).
+- **Ingresos por servicio (agregación):** suma `appointment_services.quantity * appointment_services.unit_price` agrupando por `services.name`. Solo incluye citas con estado `Completada`; el precio de `appointment_services` conserva el valor histórico aunque luego cambie el precio del catálogo. `?revenue_period_days=` acepta 7, 30, 90 o 0 (todas las fechas).
 - **Mascotas sin citas (LEFT JOIN):** `LEFT JOIN` conserva todas las mascotas; las que no tienen citas llegan con las columnas de `appointments` en `NULL`, y `WHERE T3.id IS NULL` deja solo esas.
-- **Citas por veterinario (agregación):** `COUNT(T3.id)` y no `COUNT(*)`: con `LEFT JOIN`, un veterinario sin citas tiene una fila con `NULL`; `COUNT(T3.id)` le da 0 y `COUNT(*)` le daría 1.
+- **Citas por veterinario (agregación):** `COUNT(T3.id)` y no `COUNT(*)`: con `LEFT JOIN`, un veterinario sin citas tiene una fila con `NULL`; `COUNT(T3.id)` le da 0 y `COUNT(*)` le daría 1. Muestra citas totales y completadas dentro del período seleccionado (30 días por defecto; 0 incluye todas las fechas).
 - **Alta demanda (HAVING):** `WHERE` filtra filas antes de agrupar (quita las canceladas); `HAVING` filtra grupos después de contar. El mínimo llega como parámetro (`?min_appointments=`, por defecto 10).
 
 ## Modelo de datos
@@ -413,7 +413,7 @@ Datos de prueba cargados por `02_seed.sql`: **180 citas** (13 programadas, 149 c
 4. El router ejecuta el `SELECT ... JOIN` con el valor como parámetro (`%s`).
 5. Cada fila llega como diccionario y FastAPI la valida con `AppointmentResponse` y la devuelve como JSON.
 6. Al terminar la petición la conexión se cierra.
-7. La página pinta la tabla (agrupada por día, 6 citas por página) y los contadores por estado. Los filtros de estado, fechas, veterinario, especialidad y mascota se aplican en el navegador sobre esa lista.
+7. La página pinta la tabla (agrupada por día, 10 citas por página) y los contadores por estado. Los filtros de estado, fechas, veterinario, especialidad y mascota se aplican en el navegador sobre esa lista.
 
 ### Crear, editar o eliminar una cita
 
@@ -460,10 +460,6 @@ Captura del 2026-12-08, con la interfaz anterior. Si llega un motivo de más de 
 Captura del 2026-12-08, con la interfaz anterior. La cita de prueba #195 tenía un servicio asociado. La API borra primero sus filas de `appointment_services` y luego la cita, en la misma transacción.
 
 ![Cita eliminada](docs/capturas/13_borrar_cita_con_servicios.png)
-
-### Reporte: agenda detallada (`INNER JOIN` de 5 tablas)
-
-![Agenda detallada](docs/capturas/16_reporte_agenda.png)
 
 ### Reporte: mascotas sin citas (`LEFT JOIN` + `IS NULL`)
 
@@ -544,7 +540,7 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 - [x] `sql/reportes.sql` con las cuatro consultas de reportes (y la de búsqueda).
 - [x] Diagramas de arquitectura y de flujo con el stack real (FastAPI, Render, tabla `appointments`).
 - [x] Búsqueda en SQL (`GET /api/appointments?search=`).
-- [x] Capturas con el diseño actual, incluidos los reportes "Agenda detallada" y "Mascotas sin citas".
+- [x] Capturas con el diseño actual, incluidos los reportes documentados.
 - [ ] Permitir editar desde el formulario las citas de mascotas inactivas (hoy el formulario solo lista mascotas activas).
 - [ ] Revisar con el equipo las citas de prueba con fechas raras (#186 programada en 2021, #188, #193 y #199).
 
@@ -569,6 +565,6 @@ Captura del 2026-12-08: estado **Live** con el commit `36972e8` (versión del Av
 | 2026-12-09 | **Avance 2** presentado y aprobado. Observaciones del docente: aplicar el patrón de idempotencia y pulir detalles del frontend |
 | 2026-12-10 | Patrón de idempotencia en `POST /api/appointments` (tabla `idempotency_keys`, botón que se desactiva al guardar) y keep-alive para Render; se borraron 13 citas duplicadas de la presentación |
 | 2026-12-10 | Health check de Render cambiado a `/api` para que Neon pueda suspenderse |
-| 2026-12-10 | Rediseño del frontend: citas agrupadas por día, paginación, panel de filtros, reportes con gráficas y exportación a CSV |
+| 2026-12-10 | Rediseño del frontend: citas agrupadas por día, paginación, panel de filtros y reportes con gráficas |
 | 2026-12-10 | Arreglo tras el rediseño: la página no cargaba las citas; se restauraron la llave de idempotencia y los mensajes de error en español |
 | 2026-12-11 | Búsqueda en SQL (`?search=`), `sql/reportes.sql`, diagramas actualizados al stack real, capturas nuevas y versión en el enlace de `styles.css` |
