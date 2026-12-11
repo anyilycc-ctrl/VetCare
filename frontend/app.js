@@ -356,29 +356,11 @@ function renderTable() {
   if (appointmentsPage > totalPages) appointmentsPage = totalPages;
   if (appointmentsPage < 1) appointmentsPage = 1;
 
-  const appointmentsPerDate = {};
-  matching.forEach(a => {
-    const k = getDateKey(a.scheduled_at);
-    appointmentsPerDate[k] = (appointmentsPerDate[k] || 0) + 1;
-  });
-
   const firstIndex = (appointmentsPage - 1) * APPOINTMENTS_PER_PAGE;
   const pageData = matching.slice(firstIndex, firstIndex + APPOINTMENTS_PER_PAGE);
 
-  let prevDateKey = null;
+  // Renderizado directo sin agrupaciones de fecha
   pageData.forEach(a => {
-    const dateKey = getDateKey(a.scheduled_at);
-    if (dateKey !== prevDateKey) {
-      const heading = formatDayHeading(dateKey);
-      const row = addElement(appointmentsTableBody, "tr", undefined, "date-row");
-      const cell = addElement(row, "td");
-      cell.colSpan = 6;
-      const content = addElement(cell, "div", undefined, "date-heading");
-      const title = addElement(content, "span", heading.title);
-      if (heading.detail) addElement(title, "span", heading.detail, "date-detail");
-      addElement(content, "span", pluralize(appointmentsPerDate[dateKey], "cita", "citas"), "badge");
-      prevDateKey = dateKey;
-    }
     appendAppointmentRow(a);
   });
 
@@ -388,9 +370,15 @@ function renderTable() {
   });
 }
 
+  
+
 function appendAppointmentRow(a) {
   const row = addElement(appointmentsTableBody, "tr");
-  addElement(row, "td", formatTime(a.scheduled_at), "time-cell");
+  
+  // Ahora muestra Fecha y Hora completa en la primera columna
+    addElement(row, "td", formatDateTime(a.scheduled_at), "time-cell");
+  dateCell.style.fontWeight = "normal"; 
+  dateCell.style.color = "var(--text)";
 
   const petCell = addElement(row, "td");
   addElement(petCell, "strong", a.pet_name);
@@ -423,23 +411,6 @@ function appendAppointmentRow(a) {
   btnDelete.title = "Eliminar cita";
   btnDelete.addEventListener("click", () => askDelete(a.id, a.pet_name));
 }
-
-/* Eventos de búsqueda y píldoras */
-searchInput.addEventListener("input", () => {
-  appointmentsPage = 1;
-  // Espera a que se deje de escribir 300 ms para no consultar la base en cada tecla.
-  clearTimeout(searchTimer);
-  searchTimer = setTimeout(loadSearchResults, 300);
-});
-document.querySelectorAll(".pill").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".pill").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    currentStatusFilter = btn.dataset.status;
-    appointmentsPage = 1;
-    renderTable();
-  });
-});
 
 /* ---------- CRUD y Modales ---------- */
 async function handleStatusChange(id, newStatus, selectElement) {
