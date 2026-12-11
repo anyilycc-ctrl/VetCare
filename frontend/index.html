@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- Barra superior -->
+  <!-- Barra superior limpia y minimalista -->
   <header class="topbar">
     <div class="topbar-left">
       <div class="brand">
@@ -24,180 +24,284 @@
     </div>
   </header>
 
-  <!-- Zona de notificaciones (Éxito / Error) -->
+  <!-- Zona de notificaciones -->
   <div id="alert-box" class="alert hidden" role="alert">
     <span id="alert-message"></span>
     <button id="alert-close" class="alert-close" aria-label="Cerrar">&times;</button>
   </div>
 
-  <!-- VISTA 1: GESTIÓN DE CITAS (CRUD) -->
+  <!-- VISTA 1: GESTIÓN DE CITAS -->
   <main id="view-citas" class="container">
-    <!-- Tarjetas de resumen -->
-    <section class="stats-grid">
-      <div class="stat-card">
-        <span class="stat-label">Programadas</span>
-        <strong id="count-programada" class="stat-value text-blue">0</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">Completadas</span>
-        <strong id="count-completada" class="stat-value text-green">0</strong>
-      </div>
-      <div class="stat-card">
-        <span class="stat-label">Canceladas</span>
-        <strong id="count-cancelada" class="stat-value text-red">0</strong>
-      </div>
-    </section>
-
-    <div class="workspace">
-      <!-- Panel izquierdo: Filtros y Tabla -->
-      <section class="card table-section">
-        <div class="toolbar">
-          <div class="filter-pills">
-            <button class="pill active" data-status="">Todas</button>
-            <button class="pill" data-status="Programada">Programada</button>
-            <button class="pill" data-status="Completada">Completada</button>
-            <button class="pill" data-status="Cancelada">Cancelada</button>
-          </div>
-          <div class="search-box">
-            <input
-              type="text"
-              id="search-input"
-              placeholder="🔍 Buscar mascota, dueño, motivo o servicio..."
-            />
-          </div>
-        </div>
-
-        <div class="table-wrapper">
-          <table>
-            <thead>
-              <tr>
-                <th>Fecha y Hora</th>
-                <th>Mascota y Dueño</th>
-                <th>Veterinario</th>
-                <th>Motivo</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody id="appointments-tbody">
-              <tr>
-                <td colspan="6" class="empty-state">Cargando citas desde Neon...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
+    <div class="page-heading">
+      <h2>Módulo de citas</h2>
+      <p class="subtitle">Consulta, filtra y administra las citas de la clínica.</p>
     </div>
-  </main>
 
-  <!-- VISTA 2: REPORTES SQL (Avance 3) -->
-  <main id="view-reportes" class="container hidden">
-    <h2 class="reports-title">Reportes de la clínica</h2>
-    <section class="stats-grid">
-      <div class="stat-card"><span class="stat-label">Total de citas</span><strong id="report-total" class="stat-value text-blue">—</strong></div>
-      <div class="stat-card"><span class="stat-label">Mascotas sin citas</span><strong id="report-no-visits" class="stat-value text-red">—</strong></div>
-      <div class="stat-card"><span class="stat-label">Veterinario con más citas</span><strong id="report-top-vet" class="stat-value text-green">—</strong></div>
-    </section>
-    <section class="card">
+    <section class="card table-section">
       <div class="toolbar">
         <div class="filter-pills">
-          <button class="pill report-pill active" data-report="agenda">Agenda detallada</button>
-          <button class="pill report-pill" data-report="pets_without_appointments">Mascotas sin citas</button>
-          <button class="pill report-pill" data-report="by_veterinarian">Citas por veterinario</button>
-          <button class="pill report-pill" data-report="high_demand">Alta demanda</button>
+          <button class="pill active" data-status="">Todas <span id="count-todas" class="pill-count">0</span></button>
+          <button class="pill" data-status="Programada">Programadas <span id="count-programada" class="pill-count">0</span></button>
+          <button class="pill" data-status="Completada">Completadas <span id="count-completada" class="pill-count">0</span></button>
+          <button class="pill" data-status="Cancelada">Canceladas <span id="count-cancelada" class="pill-count">0</span></button>
         </div>
-        <label id="demand-filter" class="hidden">Más de <input type="number" id="min-appointments" min="0" step="1" value="10" /> citas</label>
+        
+        <div class="toolbar-filters">
+          <!-- Buscador -->
+          <div class="search-box">
+            <input type="text" id="search-input" placeholder="🔍 Buscar mascota, dueño, veterinario o motivo..." aria-label="Buscar citas" />
+          </div>
+          
+          <!-- Botón de Filtros Avanzados -->
+          <div class="advanced-filters-wrapper">
+            <button type="button" id="btn-toggle-filters" class="btn btn-outline">
+              🎛️ Filtros <span id="filter-count" class="badge hidden">0</span>
+            </button>
+            
+            <!-- Panel desplegable de filtros -->
+            <div id="advanced-filters-panel" class="filters-panel hidden">
+              <div class="filter-group">
+                <label>Desde</label>
+                <input type="date" id="filter-date-from" />
+              </div>
+              <div class="filter-group">
+                <label>Hasta</label>
+                <input type="date" id="filter-date-to" />
+              </div>
+              <div class="filter-group">
+                <label>Veterinario</label>
+                <select id="vet-filter" class="filter-select">
+                  <option value="">Todos</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <label>Especialidad</label>
+                <select id="filter-specialty" class="filter-select">
+                  <option value="">Todas</option>
+                </select>
+              </div>
+              <div class="filter-group">
+                <label>Mascota</label>
+                <select id="filter-pet" class="filter-select">
+                  <option value="">Todas</option>
+                </select>
+              </div>
+              <div class="filter-actions">
+                <button type="button" id="btn-clear-filters" class="btn-link">Limpiar filtros</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <p id="report-description" class="subtitle"></p>
-      <div id="report-chart"></div>
-      <div class="table-wrapper"><table id="report-table"></table></div>
+
+      <!-- Paginación en la parte SUPERIOR -->
+      <div id="appointments-pagination" class="pagination top-pagination"></div>
+
+      <div class="table-wrapper">
+        <table class="appointments-table">
+          <thead>
+            <tr>
+              <th>Hora</th>
+              <th>Mascota y dueño</th>
+              <th>Veterinario</th>
+              <th>Motivo</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="appointments-tbody">
+            <tr>
+              <td colspan="6" class="empty-state">Cargando citas...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 
-  <div id="form-modal" class="modal hidden">
-  <!-- Ventana emergente: Crear / Editar cita -->
-  <div id="form-panel" class="modal-content form-modal" role="dialog" aria-modal="true" aria-labelledby="form-title">
-    <div class="panel-header">
-      <h2 id="form-title">Nueva Cita</h2>
-      <div class="panel-actions">
-        <button type="button" id="btn-reset-form" class="btn-link">Limpiar</button>
-        <button type="button" id="form-close" class="alert-close" aria-label="Cerrar">&times;</button>
-      </div>
+  <!-- VISTA 2: REPORTES -->
+  <main id="view-reportes" class="container hidden">
+    <div class="page-heading">
+      <h2>Reportes de la clínica</h2>
+      <p class="subtitle">Estadísticas y análisis de citas.</p>
     </div>
 
-    <form id="appointment-form" novalidate>
-      <input type="hidden" id="appointment-id" />
+    <div class="segmented" role="tablist" aria-label="Reportes disponibles">
+      <button class="segment active" data-report="agenda" role="tab">Agenda detallada</button>
+      <button class="segment" data-report="pets_without_appointments" role="tab">Mascotas sin citas</button>
+      <button class="segment" data-report="by_veterinarian" role="tab">Citas por veterinario</button>
+      <button class="segment" data-report="high_demand" role="tab">Alta demanda</button>
+    </div>
 
-      <div class="form-group">
-        <label for="pet-select">Mascota *</label>
-        <select id="pet-select" required>
-          <option value="">Selecciona una mascota...</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label for="vet-select">Veterinario *</label>
-        <select id="vet-select" required>
-          <option value="">Selecciona un veterinario...</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label for="scheduled-at">Fecha y hora *</label>
-        <input type="datetime-local" id="scheduled-at" required />
-      </div>
-
-      <div class="form-group">
-        <label for="reason-input">Motivo de consulta *</label>
-        <input
-          type="text"
-          id="reason-input"
-          maxlength="200"
-          placeholder="Ej. Vacunación anual, control..."
-          required
-        />
-      </div>
-
-      <div class="form-group">
-        <label>Servicios (opcional)</label>
-        <div id="services-list" class="services-list" aria-label="Servicios disponibles">
-          <span class="field-hint">Cargando servicios...</span>
+    <div class="report-controls">
+      <div class="report-filters">
+        <!-- Filtros específicos por reporte -->
+        <div data-reports="agenda" class="report-filter-group">
+          <input type="date" id="report-date-from" class="filter-input" title="Desde" />
+          <input type="date" id="report-date-to" class="filter-input" title="Hasta" />
+          <select id="report-vet-filter" class="filter-select">
+            <option value="">Todos los veterinarios</option>
+          </select>
+          <select id="report-pet-filter" class="filter-select">
+            <option value="">Todas las mascotas</option>
+          </select>
         </div>
-        <div class="services-total">Total: <span id="services-total">$0</span></div>
+        
+        <div data-reports="pets_without_appointments" class="report-filter-group">
+          <div class="search-box">
+            <input type="text" id="report-search-pets" placeholder="🔍 Buscar mascota o dueño..." />
+          </div>
+        </div>
+
+        <div data-reports="by_veterinarian" class="report-filter-group">
+          <select id="report-specialty-filter" class="filter-select">
+            <option value="">Todas las especialidades</option>
+          </select>
+          <div class="search-box">
+            <input type="text" id="report-search-vet" placeholder="🔍 Buscar veterinario..." />
+          </div>
+        </div>
+
+        <div data-reports="high_demand" class="report-filter-group">
+          <label id="demand-filter" class="demand-filter">
+            Más de <input type="number" id="min-appointments" min="0" step="1" value="10" /> citas
+          </label>
+        </div>
+      </div>
+      <button id="btn-export" type="button" class="btn btn-outline">📥 Exportar CSV</button>
+    </div>
+
+    <div class="report-layout">
+      <!-- Tarjeta Izquierda (Gráfico o Resumen) -->
+      <section class="card chart-card">
+        <h3 id="report-chart-title"></h3>
+        <p id="report-chart-subtitle" class="card-subtitle"></p>
+        <div id="report-chart"></div>
+        <div id="report-insight" class="insight"></div>
+      </section>
+
+      <!-- Tarjeta Derecha (Tabla) -->
+      <section class="card table-card">
+        <h3 id="report-table-title"></h3>
+        <p id="report-description" class="card-subtitle"></p>
+        <!-- Paginación Superior -->
+        <div id="report-pagination" class="pagination top-pagination"></div>
+        <div class="table-wrapper"><table id="report-table"></table></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Ventana emergente: Crear / Editar cita -->
+  <div id="form-modal" class="modal hidden">
+    <div id="form-panel" class="modal-content form-modal" role="dialog" aria-modal="true" aria-labelledby="form-title">
+      <div class="panel-header">
+        <h2 id="form-title">Nueva Cita</h2>
+        <div class="panel-actions">
+          <button type="button" id="btn-reset-form" class="btn-link">Limpiar</button>
+          <button type="button" id="form-close" class="alert-close" aria-label="Cerrar">&times;</button>
+        </div>
       </div>
 
-      <div class="form-group">
-        <label for="status-select">Estado de la cita</label>
-        <select id="status-select" required disabled>
-          <option value="Programada">Programada</option>
-          <option value="Completada">Completada</option>
-          <option value="Cancelada">Cancelada</option>
-        </select>
-      </div>
-
-      <div class="form-group">
-        <label for="notes-input">Notas clínicas</label>
-        <textarea
-          id="notes-input"
-          rows="3"
-          placeholder="Observaciones adicionales (opcional)..."
-        ></textarea>
-      </div>
-
-      <button type="submit" id="btn-save-appointment" class="btn btn-primary btn-block">Guardar Cita</button>
-    </form>
+      <form id="appointment-form" novalidate>
+        <input type="hidden" id="appointment-id" />
+        <div class="form-group">
+          <label for="pet-select">Mascota *</label>
+          <select id="pet-select" required>
+            <option value="">Selecciona una mascota...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="vet-select">Veterinario *</label>
+          <select id="vet-select" required>
+            <option value="">Selecciona un veterinario...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="scheduled-at">Fecha y hora *</label>
+          <input type="datetime-local" id="scheduled-at" required />
+        </div>
+        <div class="form-group">
+          <label for="reason-input">Motivo de consulta *</label>
+          <input type="text" id="reason-input" maxlength="200" placeholder="Ej. Vacunación anual, control..." required />
+        </div>
+        <div class="form-group">
+          <label>Servicios (opcional)</label>
+          <div id="services-list" class="services-list">
+            <span class="field-hint">Cargando servicios...</span>
+          </div>
+          <div class="services-total">Total: <span id="services-total">$0</span></div>
+        </div>
+        <div class="form-group">
+          <label for="status-select">Estado de la cita</label>
+          <select id="status-select" required disabled>
+            <option value="Programada">Programada</option>
+            <option value="Completada">Completada</option>
+            <option value="Cancelada">Cancelada</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="notes-input">Notas clínicas</label>
+          <textarea id="notes-input" rows="3" placeholder="Observaciones adicionales..."></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary btn-block">Guardar Cita</button>
+      </form>
+    </div>
   </div>
-  </div>
 
-  <!-- Modal de Detalle (GET /api/appointments/{id}) -->
+  <!-- MODAL DE DETALLE REDISEÑADO -->
   <div id="detail-modal" class="modal hidden">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h3>Detalle de la Cita <span id="detail-id"></span></h3>
-        <button id="detail-close" class="alert-close">&times;</button>
+    <div class="modal-content detail-modal-content">
+      <div class="modal-header detail-header">
+        <div>
+          <h3>Detalle de la Cita <span id="detail-id"></span></h3>
+          <div id="detail-status-badge" class="status-badge"></div>
+        </div>
+        <button id="detail-close" class="alert-close" aria-label="Cerrar">&times;</button>
       </div>
-      <div id="detail-body" class="modal-body"></div>
+      
+      <div id="detail-date-banner" class="date-banner"></div>
+      
+      <div id="detail-body" class="detail-grid">
+        <!-- Columna Izquierda -->
+        <div class="detail-col-left">
+          <div class="detail-section">
+            <h4>🐾 Datos del Paciente</h4>
+            <p><strong>Mascota:</strong> <span id="detail-pet"></span></p>
+            <p><strong>Dueño:</strong> <span id="detail-owner"></span></p>
+          </div>
+          <div class="detail-section">
+            <h4>🩺 Información Médica</h4>
+            <p><strong>Veterinario:</strong> <span id="detail-vet"></span></p>
+            <p><strong>Motivo:</strong> <span id="detail-reason"></span></p>
+            <div class="detail-notes-box">
+              <strong>Notas clínicas:</strong>
+              <p id="detail-notes"></p>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Columna Derecha -->
+        <div class="detail-col-right">
+          <div class="detail-section">
+            <h4>💼 Servicios Asociados</h4>
+            <table class="detail-services-table">
+              <thead>
+                <tr><th>Servicio</th><th>Cant.</th><th>Subtotal</th></tr>
+              </thead>
+              <tbody id="detail-services-body"></tbody>
+            </table>
+            <div id="detail-total" class="detail-total-box"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer detail-footer">
+        <button type="button" class="btn btn-secondary" onclick="window.print()">🖨️ Imprimir comprobante</button>
+        <div class="footer-actions">
+          <button type="button" id="detail-close-btn" class="btn btn-secondary">Cerrar</button>
+          <button type="button" id="detail-edit-btn" class="btn btn-primary">✏️ Editar Cita</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -217,7 +321,6 @@
     </div>
   </div>
 
-  <!-- ?v= cambia en cada versión para que el navegador no use un app.js viejo guardado en caché. -->
-  <script src="app.js?v=2026-12-10"></script>
+  <script src="app.js"></script>
 </body>
 </html>
