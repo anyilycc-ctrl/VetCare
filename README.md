@@ -56,12 +56,15 @@ VetCare/
 │   ├── main.py              # Punto de entrada: app FastAPI, CORS, routers, /api, /api/health
 │   ├── database.py          # Conexión a PostgreSQL (psycopg) y dependencia get_db
 │   ├── schemas.py           # Esquemas Pydantic (entradas, respuestas y estados válidos)
+│   ├── idempotency.py       # Patrón Idempotency-Key para no duplicar citas
+│   ├── keep_alive.py        # Tarea que evita que Render apague el servicio
 │   └── routers/
 │       ├── __init__.py
 │       ├── appointments.py  # CRUD de /api/appointments con su SQL parametrizado
 │       ├── catalog.py       # /api/pets, /api/veterinarians y /api/services (solo lectura)
 │       └── reports.py       # /api/reports: los cuatro reportes
 ├── frontend/                # Página web (index.html, app.js, styles.css)
+├── sql/                     # Scripts SQL propios del equipo (04_idempotency.sql)
 ├── content/
 │   ├── scripts/             # Scripts SQL del docente (roles, esquema, datos, permisos)
 │   └── docs/                # Enunciado del proyecto
@@ -87,7 +90,8 @@ VetCare/
 1. Crea un proyecto en Neon.
 2. En el SQL Editor, sobre la base `neondb`, **cambia las contraseñas** de `content/scripts/00_database_roles.sql` y ejecútalo.
 3. Cambia a la base `vetcare` y ejecuta, en este orden: `01_schema.sql`, `02_seed.sql` y `03_permissions.sql`.
-4. Conéctate como `vetcare_app` y verifica: `SELECT COUNT(*) FROM pets;` debe devolver **85**.
+4. En la misma base `vetcare`, ejecuta `sql/04_idempotency.sql` (tabla de llaves de idempotencia; ver [Idempotencia](#idempotencia-evitar-citas-duplicadas)).
+5. Conéctate como `vetcare_app` y verifica: `SELECT COUNT(*) FROM pets;` debe devolver **85**.
 
 > No vuelvas a ejecutar `00_database_roles.sql` con datos que quieras conservar: empieza con `DROP DATABASE`.
 
@@ -180,6 +184,17 @@ Como el servicio se creó desde la URL pública (sin la app de Render en GitHub)
 1. Haz push a `main`.
 2. En Render, abre el servicio `vetcare` > **Manual Deploy > Deploy latest commit**.
 3. Cuando el estado diga **Live**, revisa `/api/health`.
+
+### Mantener el servicio despierto (keep-alive)
+
+En el plan Free, Render apaga el servicio tras 15 minutos sin peticiones y despertarlo tarda cerca de un minuto. Para evitarlo, `app/keep_alive.py` arranca con la API una tarea que llama a la propia API por su URL pública (`GET /api`) cada 10 minutos. Como la llamada entra por Render igual que la de un usuario, cuenta como actividad.
+
+- Solo se activa en Render: usa `RENDER_EXTERNAL_URL`, que Render define solo. En local no hace nada.
+- Llama a `/api`, que no consulta la base: Neon puede seguir durmiéndose y no gasta horas de cómputo.
+- `KEEP_ALIVE_MINUTES` (opcional) cambia el intervalo; `0` la apaga.
+- En los logs de Render aparece `🔁 Keep-alive: ... respondió 200` cada 10 minutos.
+- Límite del plan Free: 750 horas al mes por cuenta. Un servicio siempre encendido usa unas 744, así que no conviene tener otro servicio gratis activo en la misma cuenta.
+- Si el servicio llega a dormirse (por ejemplo tras un reinicio de Render sin visitas), la tarea no puede despertarlo: hace falta una visita para que arranque de nuevo.
 
 ## Endpoints de la API
 
@@ -280,6 +295,26 @@ Crea la cita y sus servicios en la misma transacción. Responde **201** con la c
 - `reason` es obligatorio: máximo 200 caracteres y no puede ser solo espacios.
 - Toda cita nueva queda como `Programada`.
 - `notes` y `services` son opcionales. El precio de cada servicio se copia del catálogo en ese momento.
+- Header opcional `Idempotency-Key` (un UUID): si el mismo POST llega varias veces con la misma llave, la cita se crea una sola vez. Ver [Idempotencia](#idempotencia-evitar-citas-duplicadas).
+
+### Idempotencia: evitar citas duplicadas
+
+**Problema:** en el Avance 2 la conexión estaba lenta, se presionó "Guardar Cita" varias veces y se crearon 14 citas iguales. `GET`, `PATCH` y `DELETE` ya son idempotentes (repetirlos deja la base igual), pero `POST` no: cada envío crea una fila.
+
+**Solución** (patrón *Idempotency-Key*):
+
+1. Al guardar una cita nueva, la página genera una llave (`crypto.randomUUID()`) y la manda en el header `Idempotency-Key`. Si se reintenta con los mismos datos, manda **la misma llave**; si se cambian los datos, una nueva.
+2. La API registra la llave en `vetcare.idempotency_keys` con `INSERT ... ON CONFLICT DO NOTHING`, **en la misma transacción** que crea la cita:
+   - llave nueva → crea la cita y guarda la respuesta junto a la llave;
+   - llave repetida → no crea nada y devuelve la respuesta guardada, con el header `Idempotent-Replayed: true`;
+   - misma llave con datos distintos → **422**.
+3. Si llegan dos envíos a la vez, PostgreSQL hace esperar al segundo hasta que el primero termine (la llave es `PRIMARY KEY`). Si la creación falla, el rollback también borra la llave y se puede reintentar.
+4. Además, el botón se desactiva ("Guardando...") mientras espera la respuesta.
+5. Las llaves de más de 24 horas se borran solas.
+
+Código: `app/idempotency.py`; tabla: `sql/04_idempotency.sql`.
+
+Prueba hecha el 2026-12-10 contra Neon: 5 envíos simultáneos con la misma llave crearon **1** cita (los otros 4 recibieron la respuesta repetida); 5 clics seguidos en el botón enviaron **1** POST; y un reintento después de perder la respuesta usó la misma llave y no duplicó la cita.
 
 ### PATCH /api/appointments/{id}
 
@@ -457,7 +492,7 @@ Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repo
 
 ## Pendientes
 
-- [ ] Crear la carpeta `sql/` con los scripts y `sql/reportes.sql`.
+- [ ] Agregar a `sql/` el archivo `sql/reportes.sql` con las cuatro consultas de reportes.
 - [ ] Actualizar los diagramas de arquitectura y de flujo: todavía muestran Node.js + Express y la tabla `pets`.
 
 ## Historial del proyecto
@@ -478,3 +513,5 @@ Estado **Live** con el commit `36972e8` (versión del Avance 2), plan Free, repo
 | 2026-12-08 | README actualizado: endpoints, preguntas de negocio, capturas y pendientes |
 | 2026-12-08 | Correcciones: borrado de citas con servicios, validación del motivo, hora de Colombia y mensajes de error legibles |
 | 2026-12-08 | Versión del Avance 2 desplegada en Render |
+| 2026-12-09 | **Avance 2** presentado y aprobado. Observaciones del docente: aplicar el patrón de idempotencia y pulir detalles del frontend |
+| 2026-12-10 | Patrón de idempotencia en `POST /api/appointments` (tabla `idempotency_keys`, botón que se desactiva al guardar) y keep-alive para Render; se borraron 13 citas duplicadas de la presentación |

@@ -417,7 +417,29 @@ function startEdit(appointmentId) {
   openFormModal();
 }
 
+// Idempotencia: cada cita nueva lleva una llave (Idempotency-Key). Si el mismo
+// envío se repite (doble clic, conexión lenta, reintento), se manda la MISMA
+// llave y la API crea la cita una sola vez. Si se cambian los datos, se usa
+// una llave nueva, porque ya es otra petición.
+let pendingCreation = null;
+
+function createIdempotencyKey() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  // Respaldo para navegadores sin randomUUID (páginas sin https).
+  return "10000000-1000-4000-8000-100000000000".replace(/[018]/g, function (digit) {
+    return (digit ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (digit / 4)))).toString(16);
+  });
+}
+
+function getIdempotencyKey(requestBody) {
+  if (!pendingCreation || pendingCreation.body !== requestBody) {
+    pendingCreation = { key: createIdempotencyKey(), body: requestBody };
+  }
+  return pendingCreation.key;
+}
+
 function resetForm() {
+  pendingCreation = null;
   document.getElementById("form-title").textContent = "Nueva Cita";
   document.getElementById("appointment-form").reset();
   document.getElementById("appointment-id").value = "";
@@ -485,13 +507,23 @@ document.getElementById("appointment-form").addEventListener("submit", async fun
     notes: notes || null,
     services: services
 };
+const submitButton = document.getElementById("btn-save-appointment");
+if (submitButton.disabled) return;
+// Mientras se guarda, el botón no responde: evita enviar la cita varias veces.
+submitButton.disabled = true;
+submitButton.textContent = "Guardando...";
 try {
 const requestUrl = appointmentId ? API_BASE_URL + "/appointments/" + appointmentId : API_BASE_URL + "/appointments";
 const method = appointmentId ? "PATCH" : "POST";
+const requestBody = JSON.stringify(payload);
+const requestHeaders = { "Content-Type": "application/json" };
+if (!appointmentId) {
+  requestHeaders["Idempotency-Key"] = getIdempotencyKey(requestBody);
+}
 const response = await fetch(requestUrl, {
 method: method,
-headers: { "Content-Type": "application/json" },
-body: JSON.stringify(payload)
+headers: requestHeaders,
+body: requestBody
 });
 if (!response.ok) {
 const errorData = await response.json().catch(function () { return {}; });
@@ -508,7 +540,14 @@ if (!appointmentId) {
 closeFormModal();
 loadAppointments();
 } catch (error) {
-showAlert(error.message, "error");
+// fetch lanza TypeError cuando no hay conexión (no llegó ninguna respuesta).
+const message = error.name === "TypeError"
+  ? "No hubo conexión con el servidor. Vuelve a presionar Guardar sin cambiar los datos: la cita no se duplicará."
+  : error.message;
+showAlert(message, "error");
+} finally {
+submitButton.disabled = false;
+submitButton.textContent = "Guardar Cita";
 }
 });
 function askDelete(appointmentId, petName) {

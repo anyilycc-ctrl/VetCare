@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.database import check_db
+from app.keep_alive import start_keep_alive
 from app.routers import appointments, catalog, reports
 from app.schemas import ApiInfo, HealthResponse
 
@@ -30,8 +31,11 @@ async def lifespan(app: FastAPI):
         print("✅ Conexión a la base de datos verificada")
     except Exception as error:  # la API arranca igual; /api/health mostrará el fallo
         print(f"⚠️ No se pudo conectar a la base de datos: {error}")
+    keep_alive_task = start_keep_alive()
     print("✅ VetCare API iniciada")
     yield
+    if keep_alive_task:
+        keep_alive_task.cancel()
 
 
 # Crear la aplicación FastAPI

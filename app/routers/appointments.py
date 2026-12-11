@@ -9,11 +9,17 @@ del usuario con %s para que no se interpreten como parte de la consulta.
 """
 
 from typing import List, Optional
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query
 from psycopg.errors import ForeignKeyViolation
 
 from app.database import get_db
+from app.idempotency import (
+    claim_idempotency_key,
+    request_fingerprint,
+    save_idempotent_response,
+)
 from app.schemas import (
     AppointmentCreate,
     AppointmentResponse,
@@ -173,12 +179,22 @@ def get_appointment(
 @router.post("", response_model=AppointmentResponse, status_code=201)
 def create_appointment(
     appointment_payload: AppointmentCreate,
+    idempotency_key: Optional[UUID] = Header(
+        default=None,
+        alias="Idempotency-Key",
+        description=(
+            "UUID único por intento de guardar. Si el mismo POST llega varias "
+            "veces con esta llave, la cita se crea una sola vez y los reenvíos "
+            "reciben la misma respuesta (header Idempotent-Replayed: true)."
+        ),
+    ),
     db_connection=Depends(get_db),
 ):
     """Crea la cita y sus servicios dentro de la misma transacción.
 
     Al final vuelve a consultar los datos relacionados para responder con el
-    mismo formato que usa el listado.
+    mismo formato que usa el listado. Con `Idempotency-Key`, la llave se
+    registra en esa misma transacción (ver app/idempotency.py).
     """
     insert_sql_query = """
         INSERT INTO vetcare.appointments (
@@ -204,6 +220,17 @@ def create_appointment(
 
     try:
         with db_connection.cursor() as db_cursor:
+            if idempotency_key:
+                previous_response = claim_idempotency_key(
+                    db_cursor,
+                    idempotency_key,
+                    "POST",
+                    router.prefix,
+                    request_fingerprint(appointment_payload),
+                )
+                if previous_response:
+                    return previous_response
+
             db_cursor.execute(insert_sql_query, insert_params)
             inserted_row = db_cursor.fetchone()
             created_appointment_id = inserted_row["id"]
@@ -216,6 +243,15 @@ def create_appointment(
 
             db_cursor.execute(created_appointment_query, [created_appointment_id])
             created_appointment = db_cursor.fetchone()
+
+            if idempotency_key:
+                save_idempotent_response(
+                    db_cursor,
+                    idempotency_key,
+                    201,
+                    AppointmentResponse.model_validate(created_appointment),
+                )
+
             return created_appointment
     except ForeignKeyViolation:
         raise HTTPException(
